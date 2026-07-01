@@ -762,44 +762,107 @@ APP_HTML = r"""
       };
     }
 
-    function calculateAnalysisPlan(symbol, price, judgment) {
+    function buildMomentumAnalysis(symbol, timeframe, judgment, indicators) {
+      const settings = SYMBOL_SETTINGS[symbol] || SYMBOL_SETTINGS["USD/JPY"];
+      const timeframeFactor = {
+        "月足": 1.28,
+        "週足": 1.18,
+        "日足": 1.05,
+        "4時間足": 0.96,
+        "1時間足": 0.86,
+        "15分足": 0.74,
+      }[timeframe] || 1;
+      const score = judgment === "Wait" ? Math.min(62, indicators.score) : indicators.score + (timeframeFactor >= 1 ? 3 : 0);
+      const atrPercent = Math.max(settings.volatility * 3.1 * timeframeFactor, settings.volatility + 0.0011);
+      const extensionMultiplier = score >= 82 ? 1.24 : score >= 74 ? 1.08 : score >= 64 ? 0.92 : 0.72;
+      const strength = score >= 82 ? "強い" : score >= 74 ? "十分" : score >= 64 ? "弱め" : "低い";
+      const impulse = judgment === "Sell"
+        ? "下降方向へのモメンタムが優勢で、戻り売り後の下方向伸長を優先します。"
+        : judgment === "Wait"
+          ? "方向感よりもレンジ内の往来が優勢で、利確幅は近めに制限します。"
+          : "上昇方向へのモメンタムが優勢で、押し目買い後の上方向伸長を優先します。";
+      const exhaustionRisk = score >= 82
+        ? "勢いは強い一方、TP2付近では利確圧力が出やすいため分割決済を優先します。"
+        : score >= 74
+          ? "勢いは十分ですが、TP1到達後は建値移動で利益を守ります。"
+          : "勢いが限定的なため、TP1優先で深追いを避けます。";
+
+      return {
+        score,
+        strength,
+        atrPercent,
+        atrDisplay: `${(atrPercent * 100).toFixed(2)}%`,
+        extensionMultiplier,
+        impulse,
+        exhaustionRisk,
+        targetPolicy: "TP1は直近の反応が出やすい支持/抵抗帯、TP2はATRとモメンタムを加味した伸長ゾーンとして算出します。",
+      };
+    }
+
+    function calculateAnalysisPlan(symbol, price, judgment, momentum) {
       const decimals = SYMBOL_SETTINGS[symbol]?.decimals ?? 2;
       const round = (value) => Number(value).toFixed(decimals);
+      const zone = (a, b) => `${round(Math.min(a, b))} 〜 ${round(Math.max(a, b))}`;
+      const atr = price * (momentum?.atrPercent || 0.0038);
+      const extension = momentum?.extensionMultiplier || 1;
+      const rr = (entryMid, stop, targetMid) => {
+        const risk = Math.abs(entryMid - stop);
+        const reward = Math.abs(targetMid - entryMid);
+        return risk > 0 ? `約1:${Math.max(1, reward / risk).toFixed(1)}` : "算出待ち";
+      };
       const isSell = judgment === "Sell";
       const isWait = judgment === "Wait";
 
       if (isSell) {
+        const entryLow = price + atr * 0.12;
+        const entryHigh = price + atr * 0.58;
+        const target1Low = price - atr * (0.96 + extension * 0.14);
+        const target1High = price - atr * (1.18 + extension * 0.16);
+        const target2Low = price - atr * (1.72 + extension * 0.34);
+        const target2High = price - atr * (2.12 + extension * 0.42);
+        const stop = price + atr * (0.98 + extension * 0.20);
         return {
-          entryZone: `${round(price * 1.0002)} 〜 ${round(price * 1.0018)}`,
-          target1: round(price * 0.9963),
-          target2: round(price * 0.9915),
-          stop: round(price * 1.0034),
-          riskReward: "約1:2.0",
-          invalidation: `${round(price * 1.0034)}を明確に上抜けた場合`,
+          entryZone: zone(entryLow, entryHigh),
+          target1: zone(target1Low, target1High),
+          target2: zone(target2Low, target2High),
+          stop: round(stop),
+          riskReward: rr((entryLow + entryHigh) / 2, stop, (target2Low + target2High) / 2),
+          invalidation: `${round(stop)}を明確に上抜け、かつMACDが再度上向きへ反転した場合`,
           strategy: "戻り売り",
+          targetRationale: `推定ATR ${momentum.atrDisplay} と勢いスコア ${momentum.score} を使い、TP1は直近サポート反応帯、TP2は下降モメンタム継続時の伸長ゾーンに設定しています。`,
         };
       }
 
       if (isWait) {
+        const range = atr * 0.82;
         return {
-          entryZone: `${round(price * 0.9990)} 〜 ${round(price * 1.0010)}`,
-          target1: round(price * 1.0025),
-          target2: round(price * 1.0055),
-          stop: round(price * 0.9968),
-          riskReward: "約1:1.5",
+          entryZone: zone(price - range * 0.35, price + range * 0.35),
+          target1: zone(price - range, price + range),
+          target2: zone(price - range * 1.45, price + range * 1.45),
+          stop: `${round(price - range * 1.12)} / ${round(price + range * 1.12)}`,
+          riskReward: "約1:1.2",
           invalidation: "レンジ上下限のどちらかを明確に抜けるまで見送り",
           strategy: "見送り",
+          targetRationale: `勢いスコア ${momentum.score} が低いため、利確はレンジ内の短い反応帯を優先し、ブレイク確定まではTP2を狙いすぎない設計です。`,
         };
       }
 
+      const entryLow = price - atr * 0.58;
+      const entryHigh = price - atr * 0.12;
+      const target1Low = price + atr * (0.96 + extension * 0.14);
+      const target1High = price + atr * (1.18 + extension * 0.16);
+      const target2Low = price + atr * (1.72 + extension * 0.34);
+      const target2High = price + atr * (2.12 + extension * 0.42);
+      const stop = price - atr * (0.98 + extension * 0.20);
       return {
-        entryZone: `${round(price * 0.9982)} 〜 ${round(price * 0.9998)}`,
-        target1: round(price * 1.0049),
-        target2: round(price * 1.0102),
-        stop: round(price * 0.9960),
-        riskReward: "約1:2.1",
-        invalidation: `${round(price * 0.9960)}を明確に下抜けた場合`,
+        entryZone: zone(entryLow, entryHigh),
+        target1: zone(target1Low, target1High),
+        target2: zone(target2Low, target2High),
+        stop: round(stop),
+        riskReward: rr((entryLow + entryHigh) / 2, stop, (target2Low + target2High) / 2),
+        invalidation: `${round(stop)}を明確に下抜け、かつMACDが再度下向きへ反転した場合`,
         strategy: "押し目買い",
+        targetRationale: `推定ATR ${momentum.atrDisplay} と勢いスコア ${momentum.score} を使い、TP1は直近レジスタンス反応帯、TP2は上昇モメンタム継続時の伸長ゾーンに設定しています。`,
       };
     }
 
@@ -858,12 +921,13 @@ APP_HTML = r"""
       const judgment = direction === "DOWN" ? "Sell" : direction === "WAIT" ? "Wait" : "Buy";
       const japanese = judgment === "Sell" ? "売り" : judgment === "Wait" ? "見送り" : "買い";
       const indicators = buildIndicatorAnalysis(judgment, timeframe);
+      const momentum = buildMomentumAnalysis(symbol, timeframe, judgment, indicators);
       const confidence = judgment === "Sell"
-        ? Math.round(68 + indicators.score * 0.08)
+        ? Math.round(62 + indicators.score * 0.07 + momentum.score * 0.08)
         : judgment === "Wait"
-          ? Math.round(52 + indicators.score * 0.10)
-          : Math.round(72 + indicators.score * 0.08);
-      const plan = calculateAnalysisPlan(symbol, price, judgment);
+          ? Math.round(50 + indicators.score * 0.08 + momentum.score * 0.08)
+          : Math.round(66 + indicators.score * 0.07 + momentum.score * 0.08);
+      const plan = calculateAnalysisPlan(symbol, price, judgment, momentum);
       const fund = CATEGORIES[category].fundamentals;
       const isSell = judgment === "Sell";
 
@@ -875,11 +939,12 @@ APP_HTML = r"""
         confidence,
         strategy: plan.strategy,
         technical: isSell
-          ? `レジスタンス付近で上値が重く、高値・安値の切り下げを確認。${indicators.summary}`
+          ? `レジスタンス付近で上値が重く、高値・安値の切り下げを確認。${indicators.summary} ${momentum.impulse}`
           : judgment === "Wait"
-            ? `サポート/レジスタンスのどちらも決定打に欠けます。${indicators.summary}`
-            : `サポートラインでの反発、高値・安値の切り上げを確認。${indicators.summary}`,
+            ? `サポート/レジスタンスのどちらも決定打に欠けます。${indicators.summary} ${momentum.impulse}`
+            : `サポートラインでの反発、高値・安値の切り上げを確認。${indicators.summary} ${momentum.impulse}`,
         indicators,
+        momentum,
         fundamental: `ファンダメンタル評価: ${fund.tone}。理由: ${fund.reason}`,
         psychology: isSell
           ? "市場心理評価: やや弱気。理由: 急騰後の利確圧力と節目価格付近の売り注文が意識されています。"
@@ -1460,6 +1525,32 @@ APP_HTML = r"""
                     <p className="muted" style={{ marginTop: 6 }}>{item.comment}</p>
                   </div>
                 ))}
+              </div>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">勢い分析・利確精度補正</div>
+              <div className="metric-value">勢い {report.momentum.strength} / スコア {report.momentum.score}</div>
+              <div className="report-grid" style={{ marginTop: 12 }}>
+                <div className="report-item">
+                  <div className="metric-label">推定ATR</div>
+                  <div className="metric-value">{report.momentum.atrDisplay}</div>
+                </div>
+                <div className="report-item">
+                  <div className="metric-label">伸長係数</div>
+                  <div className="metric-value">{report.momentum.extensionMultiplier.toFixed(2)}</div>
+                </div>
+                <div className="report-item wide">
+                  <div className="metric-label">勢いコメント</div>
+                  <p className="muted">{report.momentum.impulse}</p>
+                </div>
+                <div className="report-item wide">
+                  <div className="metric-label">利確ゾーン算出根拠</div>
+                  <p className="muted">{report.targetRationale}</p>
+                </div>
+                <div className="report-item wide">
+                  <div className="metric-label">過熱・失速リスク</div>
+                  <p className="muted">{report.momentum.exhaustionRisk}</p>
+                </div>
               </div>
             </div>
             <div className="report-item wide">
