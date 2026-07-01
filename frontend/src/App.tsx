@@ -156,7 +156,7 @@ export default function App() {
           <p className="eyebrow">Phase 1 / Real-time exchange data</p>
           <h1>仮想通貨リアルタイムチャート</h1>
           <p className="lead">
-            Binance Spotの公開APIから取得した実価格ローソク足をWebSocketで表示します。
+            Binance.US Spotの公開APIから取得した実価格ローソク足をWebSocketで表示します。
             現段階では売買判断、TP/SL、AI分析は提供しません。
           </p>
         </div>
@@ -175,8 +175,8 @@ export default function App() {
       <section className="controls">
         <label>
           取引所
-          <select value={config?.exchangeLabel ?? "Binance Spot"} disabled>
-            <option>{config?.exchangeLabel ?? "Binance Spot"}</option>
+          <select value={config?.exchangeLabel ?? "Binance.US Spot"} disabled>
+            <option>{config?.exchangeLabel ?? "Binance.US Spot"}</option>
           </select>
         </label>
         <label>

@@ -6,9 +6,9 @@ Phase 1 implementation for a cryptocurrency chart decision-support app.
 
 Implemented:
 
-- Binance Spot only
+- Binance.US Spot only
 - Real OHLCV backfill via CCXT REST
-- Real-time candle updates via Binance WebSocket kline stream
+- Real-time candle updates via Binance.US WebSocket kline stream
 - FastAPI REST/WebSocket backend
 - React + TypeScript frontend
 - TradingView Lightweight Charts candlestick rendering

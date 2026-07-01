@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="Crypto Chart Decision Support API",
     description=(
-        "Phase 1 API: streams real Binance Spot candles only. "
+        "Phase 1 API: streams real Binance.US Spot candles only. "
         "This service is not investment advice."
     ),
     version="0.1.0",
@@ -53,7 +53,7 @@ async def health() -> dict[str, str]:
 @app.get("/api/config")
 async def config() -> dict[str, object]:
     return {
-        "exchange": "binance",
+        "exchange": "binanceus",
         "exchangeLabel": EXCHANGE_NAME,
         "marketType": "spot",
         "defaultSymbol": DEFAULT_SYMBOLS[0],
@@ -74,7 +74,7 @@ async def candles(
     client: BinanceSpotClient = app.state.binance
     data = await client.fetch_candles(symbol=symbol, timeframe=timeframe, limit=limit)
     return {
-        "exchange": "binance",
+        "exchange": "binanceus",
         "exchangeLabel": EXCHANGE_NAME,
         "marketType": "spot",
         "symbol": symbol,
@@ -98,7 +98,7 @@ async def websocket_klines(
         await websocket.send_json(
             {
                 "type": "error",
-                "exchange": "binance",
+                "exchange": "binanceus",
                 "market_type": "spot",
                 "symbol": symbol,
                 "timeframe": timeframe,
@@ -111,11 +111,11 @@ async def websocket_klines(
     await websocket.send_json(
         {
             "type": "status",
-            "exchange": "binance",
+            "exchange": "binanceus",
             "market_type": "spot",
             "symbol": symbol,
             "timeframe": timeframe,
-            "data": {"message": "Connected to Binance Spot kline stream"},
+            "data": {"message": "Connected to Binance.US Spot kline stream"},
         }
     )
 

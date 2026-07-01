@@ -11,12 +11,12 @@ from backend.app.models import Candle
 
 SUPPORTED_TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"]
 DEFAULT_SYMBOLS = ["BTC/USDT", "ETH/USDT", "BNB/USDT", "SOL/USDT", "XRP/USDT"]
-EXCHANGE_NAME = "Binance Spot"
+EXCHANGE_NAME = "Binance.US Spot"
 
 
 class BinanceSpotClient:
     def __init__(self) -> None:
-        self._exchange = ccxt.binance(
+        self._exchange = ccxt.binanceus(
             {
                 "enableRateLimit": True,
                 "options": {"defaultType": "spot"},
@@ -56,7 +56,7 @@ class BinanceSpotClient:
         self._validate_symbol(symbol)
         self._validate_timeframe(timeframe)
         stream_symbol = symbol.replace("/", "").lower()
-        return f"wss://stream.binance.com:9443/ws/{stream_symbol}@kline_{timeframe}"
+        return f"wss://stream.binance.us:9443/ws/{stream_symbol}@kline_{timeframe}"
 
     async def stream_candles(self, symbol: str, timeframe: str) -> AsyncIterator[Candle]:
         url = self.websocket_url(symbol, timeframe)
