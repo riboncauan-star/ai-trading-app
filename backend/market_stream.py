@@ -104,6 +104,9 @@ class BybitMarketStream:
                 try:
                     await self._stream_live_updates(websocket)
                     reconnect_delay_seconds = 1
+                except ClientDisconnected:
+                    logger.info("Frontend websocket disconnected.")
+                    return
                 except Exception as exc:  # pragma: no cover - exercised in runtime
                     logger.exception("Bybit stream error: %s", exc)
                     await self._send_status(
