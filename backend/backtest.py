@@ -23,6 +23,7 @@ class BacktestRequest(BaseModel):
     assumedOrderType: Literal["maker", "taker"] = "taker"
     slippageBps: float = Field(default=settings.backtest_default_slippage_bps, ge=0)
     positionSizeFraction: float = Field(default=1.0, gt=0, le=1)
+    failOnGaps: bool = False
 
 
 @dataclass
@@ -54,6 +55,15 @@ def _normalize_repository_candles(rows: list[dict[str, Any]]) -> list[dict[str, 
         }
         for row in rows
     ]
+
+
+def _interval_to_milliseconds(interval: Literal["1", "5", "15", "60"]) -> int:
+    return {
+        "1": 60_000,
+        "5": 5 * 60_000,
+        "15": 15 * 60_000,
+        "60": 60 * 60_000,
+    }[interval]
 
 
 def _resample_candles(candles: list[dict[str, Any]], interval: str) -> list[dict[str, Any]]:
@@ -118,6 +128,37 @@ def _build_indicator_lookup(indicators: dict[str, Any]) -> dict[int, dict[str, f
         lookup.setdefault(int(point["time"]), {})["macdHistogram"] = float(point["value"])
 
     return lookup
+
+
+def _detect_time_gaps(timestamps: list[int], interval_ms: int) -> list[dict[str, int]]:
+    gaps: list[dict[str, int]] = []
+    if len(timestamps) < 2:
+        return gaps
+
+    previous_timestamp = timestamps[0]
+    for current_timestamp in timestamps[1:]:
+        delta = current_timestamp - previous_timestamp
+        if delta > interval_ms:
+            gaps.append(
+                {
+                    "startTime": previous_timestamp + interval_ms,
+                    "endTime": current_timestamp - interval_ms,
+                    "missingIntervals": delta // interval_ms - 1,
+                    "intervalMs": interval_ms,
+                }
+            )
+        previous_timestamp = current_timestamp
+
+    return gaps
+
+
+def _gap_summary(gaps: list[dict[str, int]]) -> dict[str, Any]:
+    return {
+        "hasGaps": bool(gaps),
+        "gapCount": len(gaps),
+        "missingIntervals": sum(gap["missingIntervals"] for gap in gaps),
+        "latestGap": gaps[-1] if gaps else None,
+    }
 
 
 def _signal_for_candle(candle: dict[str, Any], indicator_point: dict[str, float] | None) -> tuple[Literal["long", "short", "flat"], str]:
@@ -188,6 +229,7 @@ def run_backtest(repository: MarketDataRepository, request: BacktestRequest) -> 
     stored_rows = repository.fetch_confirmed_candles()
     stored_candles = _normalize_repository_candles(stored_rows)
     candles = _resample_candles(stored_candles, request.interval)
+    interval_ms = _interval_to_milliseconds(request.interval)
 
     indicator_config = IndicatorConfig.from_periods(request.smaPeriod, request.emaPeriod)
     warmup_requirement = max(
@@ -197,6 +239,28 @@ def run_backtest(repository: MarketDataRepository, request: BacktestRequest) -> 
         indicator_config.macd_slow_period + indicator_config.macd_signal_period - 1,
     )
     required_candles = max(request.minCandles, warmup_requirement + 2)
+
+    raw_window_start = int(candles[0]["time"]) if candles else None
+    raw_window_end = int(candles[-1]["time"]) + interval_ms - 60_000 if candles else None
+    raw_candle_gaps = (
+        repository.fetch_candle_gaps(start_time=raw_window_start, end_time=raw_window_end)
+        if raw_window_start is not None and raw_window_end is not None
+        else []
+    )
+    derivatives_metric_gaps = (
+        repository.fetch_derivatives_metric_gaps(start_time=raw_window_start, end_time=raw_window_end)
+        if raw_window_start is not None and raw_window_end is not None
+        else []
+    )
+    tested_interval_gaps = _detect_time_gaps([int(candle["time"]) for candle in candles], interval_ms)
+    gap_analysis = {
+        "raw1mCandleGaps": raw_candle_gaps,
+        "raw1mCandleGapSummary": _gap_summary(raw_candle_gaps),
+        "derivativesMetricGaps": derivatives_metric_gaps,
+        "derivativesMetricGapSummary": _gap_summary(derivatives_metric_gaps),
+        "testedIntervalGaps": tested_interval_gaps,
+        "testedIntervalGapSummary": _gap_summary(tested_interval_gaps),
+    }
 
     if len(candles) < required_candles:
         return {
@@ -211,11 +275,36 @@ def run_backtest(repository: MarketDataRepository, request: BacktestRequest) -> 
                 "requiredCandles": required_candles,
                 "interval": settings.allowed_intervals[request.interval],
             },
+            "gapAnalysis": gap_analysis,
             "executionModel": {
                 "signalDecision": "Confirmed candle N close",
                 "orderExecution": "Next candle N+1 open",
                 "lookAheadBiasProtection": True,
                 "indicatorSource": "backend.technical_indicators.compute_technical_indicators",
+            },
+        }
+
+    if request.failOnGaps and (raw_candle_gaps or tested_interval_gaps):
+        return {
+            "status": "blocked_by_gaps",
+            "message": "欠損区間が含まれているため、failOnGaps=true によりバックテストを中止しました。",
+            "dataWindow": {
+                "stored1mCandles": len(stored_candles),
+                "testedCandles": len(candles),
+                "interval": settings.allowed_intervals[request.interval],
+                "startTime": candles[0]["time"],
+                "endTime": candles[-1]["time"],
+                "computedAt": now_iso(),
+            },
+            "gapAnalysis": gap_analysis,
+            "executionModel": {
+                "signalDecision": "Confirmed candle N close",
+                "orderExecution": "Next candle N+1 open",
+                "lookAheadBiasProtection": True,
+                "indicatorSource": "backend.technical_indicators.compute_technical_indicators",
+                "assumedOrderType": request.assumedOrderType,
+                "feeRateUsed": request.makerFeeRate if request.assumedOrderType == "maker" else request.takerFeeRate,
+                "slippageBps": request.slippageBps,
             },
         }
 
@@ -354,9 +443,14 @@ def run_backtest(repository: MarketDataRepository, request: BacktestRequest) -> 
     gross_loss = sum(float(trade["netPnl"]) for trade in losses)
     profit_factor = None if gross_loss == 0 else gross_profit / abs(gross_loss)
 
+    warnings: list[str] = []
+    if raw_candle_gaps or tested_interval_gaps or derivatives_metric_gaps:
+        warnings.append("対象期間に欠損区間があります。結果解釈には注意してください。")
+
     return {
         "status": "completed",
         "message": "実データのみを用いたバックテストを実行しました。",
+        "warnings": warnings,
         "strategy": {
             "name": "reference-technical-consensus",
             "description": "Close relative to SMA/EMA plus RSI and MACD alignment.",
@@ -379,6 +473,7 @@ def run_backtest(repository: MarketDataRepository, request: BacktestRequest) -> 
             "computedAt": now_iso(),
         },
         "indicatorConfig": indicator_config.to_dict(),
+        "gapAnalysis": gap_analysis,
         "summary": {
             "initialCapital": request.initialCapital,
             "finalEquity": cash_balance,
@@ -400,6 +495,7 @@ def backtest_status(repository: MarketDataRepository, interval: Literal["1", "5"
     stored_rows = repository.fetch_confirmed_candles()
     stored_candles = _normalize_repository_candles(stored_rows)
     resampled_candles = _resample_candles(stored_candles, interval)
+    interval_ms = _interval_to_milliseconds(interval)
     default_indicator_config = IndicatorConfig.from_periods(None, None)
     warmup_requirement = max(
         default_indicator_config.sma_period,
@@ -408,6 +504,14 @@ def backtest_status(repository: MarketDataRepository, interval: Literal["1", "5"
         default_indicator_config.macd_slow_period + default_indicator_config.macd_signal_period - 1,
     )
     required_candles = max(min_candles, warmup_requirement + 2)
+    raw_window_start = int(resampled_candles[0]["time"]) if resampled_candles else None
+    raw_window_end = int(resampled_candles[-1]["time"]) + interval_ms - 60_000 if resampled_candles else None
+    candle_gaps = (
+        repository.fetch_candle_gaps(start_time=raw_window_start, end_time=raw_window_end)
+        if raw_window_start is not None and raw_window_end is not None
+        else []
+    )
+    interval_gaps = _detect_time_gaps([int(candle["time"]) for candle in resampled_candles], interval_ms)
 
     return {
         "status": "ready" if len(resampled_candles) >= required_candles else "insufficient_data",
@@ -417,6 +521,10 @@ def backtest_status(repository: MarketDataRepository, interval: Literal["1", "5"
         "interval": settings.allowed_intervals[interval],
         "earliestAvailableTime": resampled_candles[0]["time"] if resampled_candles else None,
         "latestAvailableTime": resampled_candles[-1]["time"] if resampled_candles else None,
+        "gapSummary": {
+            "raw1mCandleGaps": _gap_summary(candle_gaps),
+            "testedIntervalGaps": _gap_summary(interval_gaps),
+        },
         "message": (
             "バックテスト実行に必要な本数を満たしています。"
             if len(resampled_candles) >= required_candles

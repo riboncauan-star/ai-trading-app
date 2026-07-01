@@ -82,6 +82,10 @@ async def config() -> dict[str, object]:
             "databasePath": str(settings.database_path),
             "confirmedCandleInterval": "1m",
             "higherTimeframesGeneratedFrom": "1m resampling",
+            "gapDetection": {
+                "supportedIntervals": ["1"],
+                "api": ["/api/storage/status", "/api/storage/gaps?interval=1"],
+            },
         },
         "backtestDefaults": {
             "initialCapital": settings.backtest_default_initial_capital,
@@ -89,6 +93,7 @@ async def config() -> dict[str, object]:
             "slippageBps": settings.backtest_default_slippage_bps,
             "makerFeeRate": settings.backtest_default_maker_fee_rate,
             "takerFeeRate": settings.backtest_default_taker_fee_rate,
+            "failOnGaps": False,
         },
         "phase": "phase-3-step-b",
     }
@@ -147,6 +152,26 @@ async def storage_status(request: Request) -> dict[str, object]:
     return {
         "storage": repository.get_storage_status(),
         "collector": collector.runtime_state.to_payload(),
+    }
+
+
+@app.get("/api/storage/gaps")
+async def storage_gaps(request: Request, interval: str = "1") -> dict[str, object]:
+    if interval != "1":
+        return {
+            "status": "error",
+            "message": "Currently only persisted 1-minute gaps are supported.",
+            "supportedIntervals": ["1"],
+        }
+
+    repository: MarketDataRepository = request.app.state.repository
+    candle_gaps = repository.fetch_candle_gaps()
+    metric_gaps = repository.fetch_derivatives_metric_gaps()
+    return {
+        "status": "ok",
+        "interval": "1m",
+        "confirmedCandleGaps": candle_gaps,
+        "derivativesMetricGaps": metric_gaps,
     }
 
 

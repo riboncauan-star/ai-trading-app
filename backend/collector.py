@@ -32,7 +32,14 @@ class CollectorRuntimeState:
     last_error: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["retryPolicy"] = {
+            "strategy": "exponential_backoff",
+            "initialDelaySeconds": 1,
+            "maxDelaySeconds": 30,
+            "retryLimit": None,
+        }
+        return payload
 
 
 class BybitBackgroundCollector:
