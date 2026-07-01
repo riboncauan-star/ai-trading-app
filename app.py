@@ -873,7 +873,7 @@ APP_HTML = r"""
             source: "OANDA:XAUUSD",
         },
         XAUEUR: {
-            baseline: 3376.50,
+            baseline: 3491.00,
             digits: 2,
             volatility: 0.00105,
             tradingViewSrc: "https://s.tradingview.com/widgetembed/?symbol=OANDA:XAUEUR&interval=15&theme=dark",
