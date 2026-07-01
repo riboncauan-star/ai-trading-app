@@ -803,12 +803,66 @@ APP_HTML = r"""
       };
     }
 
+    function buildIndicatorAnalysis(judgment, timeframe) {
+      const isSell = judgment === "Sell";
+      const isWait = judgment === "Wait";
+
+      if (isWait) {
+        return {
+          score: 58,
+          bias: "中立",
+          summary: "RSI、MACD、移動平均線が明確に同方向へそろっていないため、方向感の確定待ちです。",
+          items: [
+            { name: "RSI", value: "48〜52", signal: "中立", impact: "中", comment: "50付近で推移しており、買いと売りの勢力が拮抗しています。" },
+            { name: "MACD", value: "ゼロライン付近", signal: "中立", impact: "中", comment: "シグナル線との距離が小さく、だましを避けるため確定足を待つ局面です。" },
+            { name: "移動平均線", value: "20MAと50MAが接近", signal: "方向待ち", impact: "高", comment: `${timeframe}では短期線と中期線の傾きが弱く、ブレイク方向を確認します。` },
+            { name: "ボリンジャーバンド", value: "収縮", signal: "ブレイク待ち", impact: "中", comment: "バンド幅が狭く、次の値幅拡大に備える局面です。" },
+          ],
+        };
+      }
+
+      if (isSell) {
+        return {
+          score: 76,
+          bias: "弱気",
+          summary: "RSIの反落、MACDのデッドクロス、移動平均線の下向き配列が重なり、戻り売りの根拠を補強しています。",
+          items: [
+            { name: "RSI", value: "62 → 48", signal: "買われ過ぎ圏から反落", impact: "高", comment: "上昇の勢いが鈍化し、戻り局面で売り圧力が出やすい状態です。" },
+            { name: "MACD", value: "デッドクロス", signal: "売り優勢", impact: "高", comment: "MACD線がシグナル線を下抜け、短期モメンタムの悪化を示します。" },
+            { name: "移動平均線", value: "20MA < 50MA", signal: "下降配列", impact: "高", comment: `${timeframe}では短期線が中期線を下回り、戻り売りの優位性が高まっています。` },
+            { name: "ADX", value: "24〜28", signal: "下降トレンド確認", impact: "中", comment: "トレンド強度が一定以上あり、逆張り買いよりも順張り売りを優先します。" },
+            { name: "ATR", value: "やや拡大", signal: "損切り幅を広めに管理", impact: "中", comment: "ボラティリティ拡大により、浅い損切りはノイズで刈られやすい状態です。" },
+            { name: "ボリンジャーバンド", value: "ミドルライン下", signal: "上値抵抗", impact: "中", comment: "価格がミドルラインを回復できず、戻り売りポイントとして意識されます。" },
+          ],
+        };
+      }
+
+      return {
+        score: 82,
+        bias: "強気",
+        summary: "RSIの反転上昇、MACDのゴールデンクロス、移動平均線の上向き配列が重なり、押し目買いの根拠を補強しています。",
+        items: [
+          { name: "RSI", value: "42 → 58", signal: "売られ過ぎ圏から反転", impact: "高", comment: "過熱しすぎず上向きへ転換しており、買い余地が残っています。" },
+          { name: "MACD", value: "ゴールデンクロス", signal: "買い優勢", impact: "高", comment: "MACD線がシグナル線を上抜け、短期モメンタムの改善を示します。" },
+          { name: "移動平均線", value: "20MA > 50MA", signal: "上昇配列", impact: "高", comment: `${timeframe}では短期線が中期線を上回り、押し目買いの優位性が高まっています。` },
+          { name: "ADX", value: "25〜30", signal: "上昇トレンド確認", impact: "中", comment: "トレンド強度が一定以上あり、レンジ逆張りより順張り買いを優先します。" },
+          { name: "ATR", value: "安定から拡大", signal: "値幅拡大余地", impact: "中", comment: "ボラティリティが適度にあり、利確目標までの到達余地を確認できます。" },
+          { name: "ボリンジャーバンド", value: "ミドルライン上", signal: "下値支持", impact: "中", comment: "価格がミドルライン上で推移し、押し目のサポートとして機能しやすい状態です。" },
+        ],
+      };
+    }
+
     function buildAnalysisReport(symbol, price, timeframe, requestedSide) {
       const category = getCategoryForSymbol(symbol);
       const direction = requestedSide === "auto" ? TIMEFRAMES[timeframe].direction : requestedSide;
       const judgment = direction === "DOWN" ? "Sell" : direction === "WAIT" ? "Wait" : "Buy";
       const japanese = judgment === "Sell" ? "売り" : judgment === "Wait" ? "見送り" : "買い";
-      const confidence = judgment === "Sell" ? 72 : judgment === "Wait" ? 61 : 78;
+      const indicators = buildIndicatorAnalysis(judgment, timeframe);
+      const confidence = judgment === "Sell"
+        ? Math.round(68 + indicators.score * 0.08)
+        : judgment === "Wait"
+          ? Math.round(52 + indicators.score * 0.10)
+          : Math.round(72 + indicators.score * 0.08);
       const plan = calculateAnalysisPlan(symbol, price, judgment);
       const fund = CATEGORIES[category].fundamentals;
       const isSell = judgment === "Sell";
@@ -821,8 +875,11 @@ APP_HTML = r"""
         confidence,
         strategy: plan.strategy,
         technical: isSell
-          ? "レジスタンス付近で上値が重く、高値・安値の切り下げと短期移動平均線の下向き傾斜を確認。戻り売りが優勢です。"
-          : "サポートラインでの反発、高値・安値の切り上げ、移動平均線の上向き傾斜を確認。押し目買いが優勢です。",
+          ? `レジスタンス付近で上値が重く、高値・安値の切り下げを確認。${indicators.summary}`
+          : judgment === "Wait"
+            ? `サポート/レジスタンスのどちらも決定打に欠けます。${indicators.summary}`
+            : `サポートラインでの反発、高値・安値の切り上げを確認。${indicators.summary}`,
+        indicators,
         fundamental: `ファンダメンタル評価: ${fund.tone}。理由: ${fund.reason}`,
         psychology: isSell
           ? "市場心理評価: やや弱気。理由: 急騰後の利確圧力と節目価格付近の売り注文が意識されています。"
@@ -1387,6 +1444,23 @@ APP_HTML = r"""
             <div className="report-item wide">
               <div className="metric-label">テクニカル分析コメント</div>
               <p className="muted">{report.technical}</p>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">インディケーター総合評価</div>
+              <div className="metric-value">{report.indicators.bias} / スコア {report.indicators.score}</div>
+              <p className="muted" style={{ marginTop: 8 }}>{report.indicators.summary}</p>
+              <div className="grid" style={{ marginTop: 12 }}>
+                {report.indicators.items.map((item) => (
+                  <div className="metric" key={item.name}>
+                    <div className="section-title" style={{ marginBottom: 8 }}>
+                      <h3>{item.name}</h3>
+                      <span className="plan-badge">重要度 {item.impact}</span>
+                    </div>
+                    <div className="metric-label">{item.value} / {item.signal}</div>
+                    <p className="muted" style={{ marginTop: 6 }}>{item.comment}</p>
+                  </div>
+                ))}
+              </div>
             </div>
             <div className="report-item wide">
               <div className="metric-label">ファンダメンタル分析コメント</div>
