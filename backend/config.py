@@ -12,6 +12,14 @@ class Settings:
     ws_url: str = "wss://stream.bybit.com/v5/public/linear"
     default_interval: str = "1"
     history_limit: int = 200
+    default_sma_period: int = 20
+    default_ema_period: int = 50
+    default_rsi_period: int = 14
+    default_macd_fast_period: int = 12
+    default_macd_slow_period: int = 26
+    default_macd_signal_period: int = 9
+    min_moving_average_period: int = 2
+    max_moving_average_period: int = 200
     allowed_intervals: dict[str, str] = field(
         default_factory=lambda: {
             "1": "1m",

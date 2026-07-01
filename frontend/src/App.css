@@ -5,6 +5,7 @@
 }
 
 .hero-panel,
+.controls-card,
 .metric-card,
 .chart-card,
 .notice-card {
@@ -64,7 +65,8 @@
 }
 
 .metric-grid,
-.notice-grid {
+.notice-grid,
+.indicator-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
@@ -130,6 +132,10 @@
   padding: 20px;
 }
 
+.chart-card--subpanel {
+  min-height: 340px;
+}
+
 .chart-toolbar {
   display: flex;
   justify-content: space-between;
@@ -171,6 +177,50 @@
   height: 520px;
 }
 
+.indicator-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.indicator-chart-container {
+  width: 100%;
+  height: 220px;
+}
+
+.indicator-chart-container--macd {
+  height: 260px;
+}
+
+.subpanel-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.subpanel-header h2 {
+  margin: 0 0 8px;
+}
+
+.subpanel-header p {
+  margin: 0;
+  color: #a8bad3;
+  line-height: 1.6;
+}
+
+.subpanel-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: rgba(96, 165, 250, 0.14);
+  color: #bfdbfe;
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
 .chart-overlay {
   position: absolute;
   inset: 96px 20px 20px;
@@ -181,6 +231,96 @@
   color: #dce8fa;
   font-size: 1rem;
   backdrop-filter: blur(4px);
+}
+
+.controls-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+}
+
+.controls-copy h2 {
+  margin: 0 0 8px;
+}
+
+.controls-copy p {
+  margin: 0;
+  color: #a8bad3;
+  line-height: 1.6;
+}
+
+.controls-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 180px));
+  gap: 14px;
+  align-items: end;
+}
+
+.input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #cfe0f7;
+  font-size: 0.95rem;
+}
+
+.input-group input {
+  border: 1px solid rgba(101, 127, 170, 0.4);
+  border-radius: 12px;
+  background: rgba(15, 26, 44, 0.96);
+  color: #edf3ff;
+  padding: 12px 14px;
+}
+
+.primary-button,
+.preset-button {
+  border: none;
+  border-radius: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  color: #eff6ff;
+  font-weight: 600;
+}
+
+.primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.preset-button {
+  background: rgba(94, 234, 212, 0.14);
+  color: #99f6e4;
+}
+
+.primary-button:not(:disabled):hover,
+.preset-button:hover {
+  transform: translateY(-1px);
+}
+
+.preset-summary {
+  color: #a8bad3;
+  font-size: 0.94rem;
+}
+
+.form-error {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 0.94rem;
 }
 
 .notice-card h3 {
@@ -197,6 +337,8 @@
 @media (max-width: 1040px) {
   .hero-panel,
   .metric-grid,
+  .indicator-summary-grid,
+  .indicator-chart-grid,
   .notice-grid {
     grid-template-columns: 1fr;
   }
@@ -204,10 +346,15 @@
   .chart-toolbar {
     flex-direction: column;
   }
+
+  .controls-panel {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 720px) {
   .hero-panel,
+  .controls-card,
   .chart-card,
   .metric-card,
   .notice-card {
@@ -220,5 +367,9 @@
 
   .chart-container {
     height: 420px;
+  }
+
+  .subpanel-header {
+    flex-direction: column;
   }
 }

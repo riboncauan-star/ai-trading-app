@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .config import settings
 from .market_stream import BybitMarketStream
+from .technical_indicators import IndicatorConfig
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,13 +42,28 @@ async def config() -> dict[str, object]:
         "instrument": settings.ws_symbol,
         "defaultInterval": settings.default_interval,
         "allowedIntervals": settings.allowed_intervals,
-        "phase": "phase-1",
+        "indicatorDefaults": {
+            "smaPeriod": settings.default_sma_period,
+            "emaPeriod": settings.default_ema_period,
+            "rsiPeriod": settings.default_rsi_period,
+            "macdFastPeriod": settings.default_macd_fast_period,
+            "macdSlowPeriod": settings.default_macd_slow_period,
+            "macdSignalPeriod": settings.default_macd_signal_period,
+        },
+        "indicatorBounds": {
+            "movingAverageMin": settings.min_moving_average_period,
+            "movingAverageMax": settings.max_moving_average_period,
+        },
+        "phase": "phase-2",
     }
 
 
 @app.websocket("/ws/market")
 async def market_stream(websocket: WebSocket) -> None:
     interval = websocket.query_params.get("interval", settings.default_interval)
+    sma_period = websocket.query_params.get("smaPeriod")
+    ema_period = websocket.query_params.get("emaPeriod")
+
     if interval not in settings.allowed_intervals:
         await websocket.accept()
         await websocket.send_json(
@@ -62,8 +78,26 @@ async def market_stream(websocket: WebSocket) -> None:
         await websocket.close(code=1008)
         return
 
+    try:
+        indicator_config = IndicatorConfig.from_periods(
+            int(sma_period) if sma_period else None,
+            int(ema_period) if ema_period else None,
+        )
+    except ValueError as exc:
+        await websocket.accept()
+        await websocket.send_json(
+            {
+                "type": "error",
+                "payload": {
+                    "message": str(exc),
+                },
+            }
+        )
+        await websocket.close(code=1008)
+        return
+
     await websocket.accept()
-    streamer = BybitMarketStream(interval=interval)
+    streamer = BybitMarketStream(interval=interval, indicator_config=indicator_config)
     try:
         await streamer.run(websocket)
     finally:

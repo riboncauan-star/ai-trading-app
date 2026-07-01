@@ -3,15 +3,24 @@ import {
   CandlestickSeries,
   ColorType,
   CrosshairMode,
+  HistogramSeries,
+  LineSeries,
   createChart,
   type CandlestickData,
+  type HistogramData,
   type IChartApi,
   type ISeriesApi,
+  type LineData,
   type UTCTimestamp,
 } from 'lightweight-charts'
 import './App.css'
 
 type IntervalValue = '1' | '5' | '15' | '60'
+
+type LinePoint = {
+  time: number
+  value: number
+}
 
 type CandlePayload = {
   time: number
@@ -22,6 +31,64 @@ type CandlePayload = {
   volume: number
   confirmed: boolean
   lastUpdatedAt?: string
+}
+
+type IndicatorStatusPayload = {
+  status: 'ready' | 'insufficient_history'
+  message: string
+  value: number | null
+  time: number | null
+  requiredCandles: number
+  availableCandles: number
+}
+
+type MacdStatusPayload = {
+  status: 'ready' | 'insufficient_history'
+  message: string
+  macdLine: number | null
+  signalLine: number | null
+  histogram: number | null
+  time: number | null
+  requiredCandles: number
+  availableCandles: number
+}
+
+type TechnicalIndicatorsPayload = {
+  computedAt: string
+  source: string
+  candleCount: number
+  config: {
+    smaPeriod: number
+    emaPeriod: number
+    rsiPeriod: number
+    macdFastPeriod: number
+    macdSlowPeriod: number
+    macdSignalPeriod: number
+  }
+  series: {
+    sma: LinePoint[]
+    ema: LinePoint[]
+    rsi: LinePoint[]
+    macdLine: LinePoint[]
+    macdSignal: LinePoint[]
+    macdHistogram: LinePoint[]
+  }
+  latest: {
+    sma: IndicatorStatusPayload
+    ema: IndicatorStatusPayload
+    rsi: IndicatorStatusPayload
+    macd: MacdStatusPayload
+  }
+}
+
+type DerivativesMetricsPayload = {
+  fundingRate: number | null
+  openInterest: number | null
+  nextFundingTime: string | null
+  source: string
+  lastUpdatedAt: string | null
+  status: 'ready' | 'waiting_for_stream'
+  message: string
 }
 
 type SnapshotPayload = {
@@ -40,6 +107,8 @@ type SnapshotPayload = {
   lastUpdatedAt: string
   price: number | null
   candles: CandlePayload[]
+  technicalIndicators: TechnicalIndicatorsPayload
+  derivativesMetrics: DerivativesMetricsPayload
 }
 
 type StatusPayload = {
@@ -55,10 +124,16 @@ type TickerPayload = {
   source: string
 }
 
+type CandleMessagePayload = {
+  candle: CandlePayload
+  technicalIndicators: TechnicalIndicatorsPayload
+}
+
 type StreamMessage =
   | { type: 'snapshot'; payload: SnapshotPayload }
-  | { type: 'candle'; payload: CandlePayload }
+  | { type: 'candle'; payload: CandleMessagePayload }
   | { type: 'ticker'; payload: TickerPayload }
+  | { type: 'derivativesMetrics'; payload: DerivativesMetricsPayload }
   | { type: 'status'; payload: StatusPayload }
   | { type: 'error'; payload: { message: string } }
 
@@ -78,9 +153,9 @@ const apiBaseUrl =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ??
   browserApiBaseUrl
 
-function toWsUrl(interval: IntervalValue): string {
+function toWsUrl(interval: IntervalValue, smaPeriod: number, emaPeriod: number): string {
   const wsBase = apiBaseUrl.replace(/^http/, 'ws')
-  return `${wsBase}/ws/market?interval=${interval}`
+  return `${wsBase}/ws/market?interval=${interval}&smaPeriod=${smaPeriod}&emaPeriod=${emaPeriod}`
 }
 
 function toChartCandle(candle: CandlePayload): CandlestickData {
@@ -93,6 +168,21 @@ function toChartCandle(candle: CandlePayload): CandlestickData {
   }
 }
 
+function toLineSeriesData(points: LinePoint[]): LineData[] {
+  return points.map((point) => ({
+    time: Math.floor(point.time / 1000) as UTCTimestamp,
+    value: point.value,
+  }))
+}
+
+function toHistogramSeriesData(points: LinePoint[]): HistogramData[] {
+  return points.map((point) => ({
+    time: Math.floor(point.time / 1000) as UTCTimestamp,
+    value: point.value,
+    color: point.value >= 0 ? 'rgba(34, 197, 94, 0.85)' : 'rgba(239, 83, 80, 0.85)',
+  }))
+}
+
 function formatPrice(value: number | null): string {
   if (value === null) {
     return '--'
@@ -102,6 +192,25 @@ function formatPrice(value: number | null): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value)
+}
+
+function formatNumber(value: number | null, maximumFractionDigits = 2): string {
+  if (value === null) {
+    return '--'
+  }
+
+  return new Intl.NumberFormat('ja-JP', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits,
+  }).format(value)
+}
+
+function formatFundingRate(value: number | null): string {
+  if (value === null) {
+    return '--'
+  }
+
+  return `${(value * 100).toFixed(4)}%`
 }
 
 function formatDateTime(value: string | null): string {
@@ -120,12 +229,53 @@ function formatDateTime(value: string | null): string {
   }).format(new Date(value))
 }
 
+function createStyledChart(container: HTMLDivElement, height: number): IChartApi {
+  return createChart(container, {
+    autoSize: true,
+    height,
+    layout: {
+      background: { type: ColorType.Solid, color: '#101826' },
+      textColor: '#d7e3f4',
+    },
+    grid: {
+      vertLines: { color: 'rgba(124, 142, 168, 0.14)' },
+      horzLines: { color: 'rgba(124, 142, 168, 0.14)' },
+    },
+    crosshair: {
+      mode: CrosshairMode.Normal,
+    },
+    rightPriceScale: {
+      borderColor: 'rgba(124, 142, 168, 0.3)',
+    },
+    timeScale: {
+      borderColor: 'rgba(124, 142, 168, 0.3)',
+      timeVisible: true,
+      secondsVisible: false,
+    },
+  })
+}
+
 function App() {
   const chartContainerRef = useRef<HTMLDivElement | null>(null)
+  const rsiChartContainerRef = useRef<HTMLDivElement | null>(null)
+  const macdChartContainerRef = useRef<HTMLDivElement | null>(null)
   const chartRef = useRef<IChartApi | null>(null)
-  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const rsiChartRef = useRef<IChartApi | null>(null)
+  const macdChartRef = useRef<IChartApi | null>(null)
+  const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
+  const smaSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
+  const emaSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
+  const rsiSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
+  const macdLineSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
+  const macdSignalSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
+  const macdHistogramSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
 
   const [selectedInterval, setSelectedInterval] = useState<IntervalValue>('1')
+  const [appliedSmaPeriod, setAppliedSmaPeriod] = useState(20)
+  const [appliedEmaPeriod, setAppliedEmaPeriod] = useState(50)
+  const [draftSmaPeriod, setDraftSmaPeriod] = useState('20')
+  const [draftEmaPeriod, setDraftEmaPeriod] = useState('50')
+  const [movingAverageBounds, setMovingAverageBounds] = useState({ min: 2, max: 200 })
   const [currentPrice, setCurrentPrice] = useState<number | null>(null)
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null)
   const [connectionState, setConnectionState] = useState<StatusPayload['state']>('bootstrapping')
@@ -133,61 +283,162 @@ function App() {
   const [marketLabel, setMarketLabel] = useState('BTC/USDT | Bybit USDT Perpetual')
   const [dataSourceLabel, setDataSourceLabel] = useState('Bybit REST via CCXT / Bybit Public WebSocket')
   const [snapshotLoaded, setSnapshotLoaded] = useState(false)
+  const [technicalIndicators, setTechnicalIndicators] = useState<TechnicalIndicatorsPayload | null>(null)
+  const [derivativesMetrics, setDerivativesMetrics] = useState<DerivativesMetricsPayload | null>(null)
+  const [phaseLabel, setPhaseLabel] = useState('Phase 2')
 
   const selectedIntervalLabel = useMemo(
     () => intervalOptions.find((option) => option.value === selectedInterval)?.label ?? '1分足',
     [selectedInterval],
   )
 
+  const controlsError = useMemo(() => {
+    const smaValue = Number(draftSmaPeriod)
+    const emaValue = Number(draftEmaPeriod)
+
+    if (!Number.isInteger(smaValue) || !Number.isInteger(emaValue)) {
+      return 'SMA / EMA の期間は整数で入力してください。'
+    }
+
+    if (smaValue < movingAverageBounds.min || smaValue > movingAverageBounds.max) {
+      return `SMA は ${movingAverageBounds.min}〜${movingAverageBounds.max} の範囲で設定してください。`
+    }
+
+    if (emaValue < movingAverageBounds.min || emaValue > movingAverageBounds.max) {
+      return `EMA は ${movingAverageBounds.min}〜${movingAverageBounds.max} の範囲で設定してください。`
+    }
+
+    return null
+  }, [draftEmaPeriod, draftSmaPeriod, movingAverageBounds.max, movingAverageBounds.min])
+
   useEffect(() => {
-    if (!chartContainerRef.current) {
+    const chartContainer = chartContainerRef.current
+    const rsiContainer = rsiChartContainerRef.current
+    const macdContainer = macdChartContainerRef.current
+
+    if (!chartContainer || !rsiContainer || !macdContainer) {
       return
     }
 
-    const chart = createChart(chartContainerRef.current, {
-      autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: '#101826' },
-        textColor: '#d7e3f4',
-      },
-      grid: {
-        vertLines: { color: 'rgba(124, 142, 168, 0.14)' },
-        horzLines: { color: 'rgba(124, 142, 168, 0.14)' },
-      },
-      crosshair: {
-        mode: CrosshairMode.Normal,
-      },
-      rightPriceScale: {
-        borderColor: 'rgba(124, 142, 168, 0.3)',
-      },
-      timeScale: {
-        borderColor: 'rgba(124, 142, 168, 0.3)',
-        timeVisible: true,
-        secondsVisible: false,
-      },
-    })
+    const chart = createStyledChart(chartContainer, 520)
+    const rsiChart = createStyledChart(rsiContainer, 220)
+    const macdChart = createStyledChart(macdContainer, 260)
 
-    const series = chart.addSeries(CandlestickSeries, {
+    const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#16c784',
       downColor: '#ef5350',
       wickUpColor: '#16c784',
       wickDownColor: '#ef5350',
       borderVisible: false,
     })
+    const smaSeries = chart.addSeries(LineSeries, {
+      color: '#f5a623',
+      lineWidth: 2,
+      title: 'SMA',
+    })
+    const emaSeries = chart.addSeries(LineSeries, {
+      color: '#5eead4',
+      lineWidth: 2,
+      title: 'EMA',
+    })
+    const rsiSeries = rsiChart.addSeries(LineSeries, {
+      color: '#c084fc',
+      lineWidth: 2,
+      title: 'RSI',
+    })
+    const macdLineSeries = macdChart.addSeries(LineSeries, {
+      color: '#60a5fa',
+      lineWidth: 2,
+      title: 'MACD',
+    })
+    const macdSignalSeries = macdChart.addSeries(LineSeries, {
+      color: '#f59e0b',
+      lineWidth: 2,
+      title: 'Signal',
+    })
+    const macdHistogramSeries = macdChart.addSeries(HistogramSeries, {
+      priceFormat: {
+        type: 'price',
+        precision: 4,
+        minMove: 0.0001,
+      },
+      base: 0,
+    })
 
     chartRef.current = chart
-    seriesRef.current = series
-
-    const resizeObserver = new ResizeObserver(() => {
-      chart.timeScale().fitContent()
-    })
-    resizeObserver.observe(chartContainerRef.current)
+    rsiChartRef.current = rsiChart
+    macdChartRef.current = macdChart
+    candleSeriesRef.current = candleSeries
+    smaSeriesRef.current = smaSeries
+    emaSeriesRef.current = emaSeries
+    rsiSeriesRef.current = rsiSeries
+    macdLineSeriesRef.current = macdLineSeries
+    macdSignalSeriesRef.current = macdSignalSeries
+    macdHistogramSeriesRef.current = macdHistogramSeries
 
     return () => {
-      resizeObserver.disconnect()
-      seriesRef.current = null
+      candleSeriesRef.current = null
+      smaSeriesRef.current = null
+      emaSeriesRef.current = null
+      rsiSeriesRef.current = null
+      macdLineSeriesRef.current = null
+      macdSignalSeriesRef.current = null
+      macdHistogramSeriesRef.current = null
       chartRef.current = null
+      rsiChartRef.current = null
+      macdChartRef.current = null
       chart.remove()
+      rsiChart.remove()
+      macdChart.remove()
+    }
+  }, [])
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadConfig(): Promise<void> {
+      try {
+        const response = await fetch(`${apiBaseUrl}/api/config`)
+        if (!response.ok) {
+          return
+        }
+
+        const payload = (await response.json()) as {
+          indicatorDefaults?: { smaPeriod?: number; emaPeriod?: number }
+          indicatorBounds?: { movingAverageMin?: number; movingAverageMax?: number }
+          phase?: string
+        }
+
+        if (!isMounted) {
+          return
+        }
+
+        if (payload.indicatorDefaults?.smaPeriod && payload.indicatorDefaults?.emaPeriod) {
+          setAppliedSmaPeriod(payload.indicatorDefaults.smaPeriod)
+          setAppliedEmaPeriod(payload.indicatorDefaults.emaPeriod)
+          setDraftSmaPeriod(String(payload.indicatorDefaults.smaPeriod))
+          setDraftEmaPeriod(String(payload.indicatorDefaults.emaPeriod))
+        }
+
+        if (payload.indicatorBounds?.movingAverageMin && payload.indicatorBounds?.movingAverageMax) {
+          setMovingAverageBounds({
+            min: payload.indicatorBounds.movingAverageMin,
+            max: payload.indicatorBounds.movingAverageMax,
+          })
+        }
+
+        if (payload.phase) {
+          setPhaseLabel(payload.phase.replace('-', ' ').toUpperCase())
+        }
+      } catch {
+        // Fail silently; the websocket stream remains the source of truth.
+      }
+    }
+
+    void loadConfig()
+
+    return () => {
+      isMounted = false
     }
   }, [])
 
@@ -199,8 +450,10 @@ function App() {
     setLastUpdatedAt(null)
     setConnectionState('bootstrapping')
     setStatusMessage('初期ローソク足を取得しています。')
+    setTechnicalIndicators(null)
+    setDerivativesMetrics(null)
 
-    const socket = new WebSocket(toWsUrl(selectedInterval))
+    const socket = new WebSocket(toWsUrl(selectedInterval, appliedSmaPeriod, appliedEmaPeriod))
 
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data) as StreamMessage
@@ -208,8 +461,22 @@ function App() {
       switch (message.type) {
         case 'snapshot': {
           const candles = message.payload.candles.map(toChartCandle)
-          seriesRef.current?.setData(candles)
+          candleSeriesRef.current?.setData(candles)
+          smaSeriesRef.current?.setData(toLineSeriesData(message.payload.technicalIndicators.series.sma))
+          emaSeriesRef.current?.setData(toLineSeriesData(message.payload.technicalIndicators.series.ema))
+          rsiSeriesRef.current?.setData(toLineSeriesData(message.payload.technicalIndicators.series.rsi))
+          macdLineSeriesRef.current?.setData(
+            toLineSeriesData(message.payload.technicalIndicators.series.macdLine),
+          )
+          macdSignalSeriesRef.current?.setData(
+            toLineSeriesData(message.payload.technicalIndicators.series.macdSignal),
+          )
+          macdHistogramSeriesRef.current?.setData(
+            toHistogramSeriesData(message.payload.technicalIndicators.series.macdHistogram),
+          )
           chartRef.current?.timeScale().fitContent()
+          rsiChartRef.current?.timeScale().fitContent()
+          macdChartRef.current?.timeScale().fitContent()
           setCurrentPrice(message.payload.price)
           setLastUpdatedAt(message.payload.lastUpdatedAt)
           setMarketLabel(
@@ -218,17 +485,53 @@ function App() {
           setDataSourceLabel(
             `${message.payload.dataSource.bootstrap} / ${message.payload.dataSource.live}`,
           )
+          setTechnicalIndicators(message.payload.technicalIndicators)
+          setDerivativesMetrics(message.payload.derivativesMetrics)
           setSnapshotLoaded(true)
           break
         }
         case 'candle':
-          seriesRef.current?.update(toChartCandle(message.payload))
-          setLastUpdatedAt(message.payload.lastUpdatedAt ?? new Date().toISOString())
-          setCurrentPrice((previousPrice) => previousPrice ?? message.payload.close)
+          candleSeriesRef.current?.update(toChartCandle(message.payload.candle))
+          if (message.payload.technicalIndicators.series.sma[0]) {
+            smaSeriesRef.current?.update(
+              toLineSeriesData(message.payload.technicalIndicators.series.sma)[0]!,
+            )
+          }
+          if (message.payload.technicalIndicators.series.ema[0]) {
+            emaSeriesRef.current?.update(
+              toLineSeriesData(message.payload.technicalIndicators.series.ema)[0]!,
+            )
+          }
+          if (message.payload.technicalIndicators.series.rsi[0]) {
+            rsiSeriesRef.current?.update(
+              toLineSeriesData(message.payload.technicalIndicators.series.rsi)[0]!,
+            )
+          }
+          if (message.payload.technicalIndicators.series.macdLine[0]) {
+            macdLineSeriesRef.current?.update(
+              toLineSeriesData(message.payload.technicalIndicators.series.macdLine)[0]!,
+            )
+          }
+          if (message.payload.technicalIndicators.series.macdSignal[0]) {
+            macdSignalSeriesRef.current?.update(
+              toLineSeriesData(message.payload.technicalIndicators.series.macdSignal)[0]!,
+            )
+          }
+          if (message.payload.technicalIndicators.series.macdHistogram[0]) {
+            macdHistogramSeriesRef.current?.update(
+              toHistogramSeriesData(message.payload.technicalIndicators.series.macdHistogram)[0]!,
+            )
+          }
+          setTechnicalIndicators(message.payload.technicalIndicators)
+          setLastUpdatedAt(message.payload.candle.lastUpdatedAt ?? new Date().toISOString())
+          setCurrentPrice((previousPrice) => previousPrice ?? message.payload.candle.close)
           break
         case 'ticker':
           setCurrentPrice(message.payload.price)
           setLastUpdatedAt(message.payload.lastUpdatedAt)
+          break
+        case 'derivativesMetrics':
+          setDerivativesMetrics(message.payload)
           break
         case 'status':
           setConnectionState(message.payload.state)
@@ -258,7 +561,7 @@ function App() {
       manualClose = true
       socket.close()
     }
-  }, [selectedInterval])
+  }, [appliedEmaPeriod, appliedSmaPeriod, selectedInterval])
 
   const statusToneClass =
     connectionState === 'connected'
@@ -267,15 +570,31 @@ function App() {
         ? 'status-pill status-pill--danger'
         : 'status-pill status-pill--warn'
 
+  const applyMovingAverageSettings = () => {
+    if (controlsError) {
+      return
+    }
+
+    setAppliedSmaPeriod(Number(draftSmaPeriod))
+    setAppliedEmaPeriod(Number(draftEmaPeriod))
+  }
+
+  const applyPreset = (sma: number, ema: number) => {
+    setDraftSmaPeriod(String(sma))
+    setDraftEmaPeriod(String(ema))
+    setAppliedSmaPeriod(sma)
+    setAppliedEmaPeriod(ema)
+  }
+
   return (
     <div className="app-shell">
       <header className="hero-panel">
         <div className="hero-copy">
-          <span className="hero-tag">Phase 1 / Bybit 実データ表示</span>
-          <h1>BTC/USDT Perpetual ライブチャート監視</h1>
+          <span className="hero-tag">{phaseLabel} / Bybit 実データ分析</span>
+          <h1>BTC/USDT Perpetual ライブチャート + テクニカル表示</h1>
           <p>
-            Bybit の実価格とローソク足を表示する意思決定支援用ダッシュボードです。将来価格の断定や投資助言は行わず、
-            データの鮮度と取得元を常時可視化します。
+            Bybit の実価格・実ローソク足を基に、SMA / EMA / RSI / MACD をバックエンドで計算して表示します。
+            将来価格の断定や投資助言は行わず、取得元と更新時刻を明示します。
           </p>
         </div>
 
@@ -310,15 +629,92 @@ function App() {
             <strong className="metric-value metric-value--compact">{formatDateTime(lastUpdatedAt)}</strong>
             <span className="metric-subtext">取得元: {dataSourceLabel}</span>
           </article>
+
+          <article className="metric-card">
+            <span className="metric-label">Funding Rate</span>
+            <strong className="metric-value metric-value--compact">
+              {formatFundingRate(derivativesMetrics?.fundingRate ?? null)}
+            </strong>
+            <span className="metric-subtext">
+              更新: {formatDateTime(derivativesMetrics?.lastUpdatedAt ?? null)}
+            </span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">Open Interest</span>
+            <strong className="metric-value metric-value--compact">
+              {formatNumber(derivativesMetrics?.openInterest ?? null, 3)}
+            </strong>
+            <span className="metric-subtext">
+              取得元: {derivativesMetrics?.source ?? 'Bybit Public WebSocket'}
+            </span>
+          </article>
+        </section>
+
+        <section className="controls-card">
+          <div className="controls-copy">
+            <h2>移動平均の設定</h2>
+            <p>
+              SMA / EMA の期間はバックエンドで再計算され、ライブ表示と将来のバックテストで同一ロジックを再利用できる構造にしています。
+            </p>
+          </div>
+
+          <div className="controls-panel">
+            <label className="input-group">
+              SMA期間
+              <input
+                type="number"
+                min={movingAverageBounds.min}
+                max={movingAverageBounds.max}
+                value={draftSmaPeriod}
+                onChange={(event) => setDraftSmaPeriod(event.target.value)}
+              />
+            </label>
+            <label className="input-group">
+              EMA期間
+              <input
+                type="number"
+                min={movingAverageBounds.min}
+                max={movingAverageBounds.max}
+                value={draftEmaPeriod}
+                onChange={(event) => setDraftEmaPeriod(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={applyMovingAverageSettings}
+              disabled={Boolean(controlsError)}
+            >
+              期間を適用
+            </button>
+          </div>
+
+          <div className="preset-row">
+            <button type="button" className="preset-button" onClick={() => applyPreset(9, 21)}>
+              9 / 21
+            </button>
+            <button type="button" className="preset-button" onClick={() => applyPreset(20, 50)}>
+              20 / 50
+            </button>
+            <button type="button" className="preset-button" onClick={() => applyPreset(50, 200)}>
+              50 / 200
+            </button>
+            <span className="preset-summary">
+              現在適用中: SMA {appliedSmaPeriod} / EMA {appliedEmaPeriod}
+            </span>
+          </div>
+
+          {controlsError && <p className="form-error">{controlsError}</p>}
         </section>
 
         <section className="chart-card">
           <div className="chart-toolbar">
             <div>
-              <h2>リアルタイム ローソク足</h2>
+              <h2>リアルタイム ローソク足 + 移動平均</h2>
               <p>
-                実データの表示に限定しています。価格や足の欠損が発生した場合はバックエンドが再接続し、
-                初期足を再取得して補完します。
+                ローソク足・SMA・EMA はすべてバックエンドで算出した実データです。REST が利用できない環境では、
+                WebSocket で蓄積された足だけを使って指標を更新します。
               </p>
             </div>
 
@@ -341,6 +737,122 @@ function App() {
 
           <div ref={chartContainerRef} className="chart-container" />
           {!snapshotLoaded && <div className="chart-overlay">Bybit から初期データを取得しています...</div>}
+        </section>
+
+        <section className="indicator-chart-grid">
+          <article className="chart-card chart-card--subpanel">
+            <div className="subpanel-header">
+              <div>
+                <h2>RSI</h2>
+                <p>
+                  {technicalIndicators?.latest.rsi.message ??
+                    '十分なローソク足が揃うまでは RSI を表示できません。'}
+                </p>
+              </div>
+              <span className="subpanel-badge">
+                最新値: {formatNumber(technicalIndicators?.latest.rsi.value ?? null, 2)}
+              </span>
+            </div>
+            <div ref={rsiChartContainerRef} className="indicator-chart-container" />
+          </article>
+
+          <article className="chart-card chart-card--subpanel">
+            <div className="subpanel-header">
+              <div>
+                <h2>MACD</h2>
+                <p>
+                  {technicalIndicators?.latest.macd.message ??
+                    '十分なローソク足が揃うまでは MACD を表示できません。'}
+                </p>
+              </div>
+              <span className="subpanel-badge">
+                Histogram: {formatNumber(technicalIndicators?.latest.macd.histogram ?? null, 4)}
+              </span>
+            </div>
+            <div ref={macdChartContainerRef} className="indicator-chart-container indicator-chart-container--macd" />
+          </article>
+        </section>
+
+        <section className="indicator-summary-grid">
+          <article className="metric-card">
+            <span className="metric-label">SMA</span>
+            <strong className="metric-value metric-value--compact">
+              {formatNumber(technicalIndicators?.latest.sma.value ?? null, 2)}
+            </strong>
+            <span className="metric-subtext">
+              {technicalIndicators?.latest.sma.message ?? 'バックエンド計算待機中'}
+            </span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">EMA</span>
+            <strong className="metric-value metric-value--compact">
+              {formatNumber(technicalIndicators?.latest.ema.value ?? null, 2)}
+            </strong>
+            <span className="metric-subtext">
+              {technicalIndicators?.latest.ema.message ?? 'バックエンド計算待機中'}
+            </span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">RSI</span>
+            <strong className="metric-value metric-value--compact">
+              {formatNumber(technicalIndicators?.latest.rsi.value ?? null, 2)}
+            </strong>
+            <span className="metric-subtext">
+              計算元: {technicalIndicators?.source ?? 'FastAPI backend'}
+            </span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">MACD</span>
+            <strong className="metric-value metric-value--compact">
+              {formatNumber(technicalIndicators?.latest.macd.macdLine ?? null, 4)}
+            </strong>
+            <span className="metric-subtext">
+              Signal: {formatNumber(technicalIndicators?.latest.macd.signalLine ?? null, 4)}
+            </span>
+          </article>
+        </section>
+
+        <section className="metric-grid metric-grid--secondary">
+          <article className="metric-card">
+            <span className="metric-label">Funding/OI 更新時刻</span>
+            <strong className="metric-value metric-value--compact">
+              {formatDateTime(derivativesMetrics?.lastUpdatedAt ?? null)}
+            </strong>
+            <span className="metric-subtext">{derivativesMetrics?.message ?? 'Bybit ticker snapshot待機中'}</span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">次回 Funding 時刻 (UTC)</span>
+            <strong className="metric-value metric-value--compact">
+              {formatDateTime(derivativesMetrics?.nextFundingTime ?? null)}
+            </strong>
+            <span className="metric-subtext">Bybit は通常 8 時間ごとに Funding を更新します。</span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">指標エンジン更新時刻</span>
+            <strong className="metric-value metric-value--compact">
+              {formatDateTime(technicalIndicators?.computedAt ?? null)}
+            </strong>
+            <span className="metric-subtext">
+              使用足本数: {technicalIndicators?.candleCount ?? 0} / 計算元: {technicalIndicators?.source ?? 'FastAPI backend'}
+            </span>
+          </article>
+
+          <article className="metric-card">
+            <span className="metric-label">固定パラメータ</span>
+            <strong className="metric-value metric-value--compact">
+              RSI {technicalIndicators?.config.rsiPeriod ?? 14}
+            </strong>
+            <span className="metric-subtext">
+              MACD {technicalIndicators?.config.macdFastPeriod ?? 12}/
+              {technicalIndicators?.config.macdSlowPeriod ?? 26}/
+              {technicalIndicators?.config.macdSignalPeriod ?? 9}
+            </span>
+          </article>
         </section>
 
         <section className="notice-grid">

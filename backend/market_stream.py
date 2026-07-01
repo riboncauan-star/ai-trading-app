@@ -11,6 +11,7 @@ from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from .config import settings
+from .technical_indicators import IndicatorConfig, compute_technical_indicators
 
 logger = logging.getLogger(__name__)
 
@@ -37,16 +38,39 @@ class ConnectionStatus:
     last_updated_at: str = field(default_factory=now_iso)
 
 
+@dataclass
+class DerivativesMetricsState:
+    funding_rate: float | None = None
+    open_interest: float | None = None
+    next_funding_time: str | None = None
+    source: str = "Bybit Public WebSocket / tickers.BTCUSDT"
+    last_updated_at: str | None = None
+    status: str = "waiting_for_stream"
+    message: str = "Bybit ティッカースナップショットを待機しています。"
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "fundingRate": self.funding_rate,
+            "openInterest": self.open_interest,
+            "nextFundingTime": self.next_funding_time,
+            "source": self.source,
+            "lastUpdatedAt": self.last_updated_at,
+            "status": self.status,
+            "message": self.message,
+        }
+
+
 class ClientDisconnected(Exception):
     """Raised when the frontend websocket disconnects."""
 
 
 class BybitMarketStream:
-    def __init__(self, interval: str):
+    def __init__(self, interval: str, indicator_config: IndicatorConfig):
         if interval not in settings.allowed_intervals:
             raise ValueError(f"Unsupported interval: {interval}")
 
         self.interval = interval
+        self.indicator_config = indicator_config
         self.exchange = ccxt.bybit(
             {
                 "enableRateLimit": True,
@@ -58,6 +82,8 @@ class BybitMarketStream:
         self._markets_loaded = False
         self._bootstrap_unavailable = False
         self._bootstrap_source_label = "Bybit REST via CCXT"
+        self._candles: list[dict[str, Any]] = []
+        self._derivatives_metrics = DerivativesMetricsState()
 
     async def close(self) -> None:
         await self.exchange.close()
@@ -68,7 +94,7 @@ class BybitMarketStream:
                 websocket,
                 ConnectionStatus(
                     state="bootstrapping",
-                    message="Bybit REST で初期ローソク足を取得しています。",
+                    message="Bybit 価格履歴とバックエンド指標の初期化を行っています。",
                 ),
             )
             await self._send_snapshot(websocket)
@@ -84,7 +110,7 @@ class BybitMarketStream:
                         websocket,
                         ConnectionStatus(
                             state="reconnecting",
-                            message="取引所接続が切断されたため、再接続して不足データを補完しています。",
+                            message="取引所接続が切断されたため、再接続してデータを補完しています。",
                             last_updated_at=now_iso(),
                         ),
                     )
@@ -124,7 +150,7 @@ class BybitMarketStream:
                 websocket,
                 ConnectionStatus(
                     state="connected",
-                    message="Bybit Public WebSocket からリアルタイム価格を受信中です。",
+                    message="Bybit Public WebSocket から価格・ローソク足・Funding/OI を受信中です。",
                 ),
             )
 
@@ -132,7 +158,7 @@ class BybitMarketStream:
                 payload = json.loads(raw_message)
                 topic = payload.get("topic", "")
                 if topic.startswith("tickers."):
-                    ticker = self._parse_ticker_message(payload)
+                    ticker, metrics_changed = self._parse_ticker_message(payload)
                     if ticker:
                         await self._safe_send_json(
                             websocket,
@@ -141,20 +167,38 @@ class BybitMarketStream:
                                 "payload": ticker,
                             },
                         )
+                    if metrics_changed:
+                        await self._safe_send_json(
+                            websocket,
+                            {
+                                "type": "derivativesMetrics",
+                                "payload": self._derivatives_metrics.to_payload(),
+                            },
+                        )
                 elif topic.startswith("kline."):
                     candles = self._parse_kline_message(payload)
                     for candle in candles:
+                        self._upsert_candle(candle)
                         await self._safe_send_json(
                             websocket,
                             {
                                 "type": "candle",
-                                "payload": candle,
+                                "payload": {
+                                    "candle": candle,
+                                    "technicalIndicators": compute_technical_indicators(
+                                        self._candles,
+                                        self.indicator_config,
+                                        latest_only=True,
+                                    ),
+                                },
                             },
                         )
 
     async def _send_snapshot(self, websocket: WebSocket) -> None:
-        candles = await self._fetch_initial_candles()
-        latest_close = candles[-1]["close"] if candles else None
+        if not self._candles:
+            self._candles = await self._fetch_initial_candles()
+
+        latest_close = self._candles[-1]["close"] if self._candles else None
         await self._safe_send_json(
             websocket,
             {
@@ -174,14 +218,16 @@ class BybitMarketStream:
                     },
                     "lastUpdatedAt": now_iso(),
                     "price": latest_close,
-                    "candles": candles,
+                    "candles": self._candles,
+                    "technicalIndicators": compute_technical_indicators(self._candles, self.indicator_config),
+                    "derivativesMetrics": self._derivatives_metrics.to_payload(),
                 },
             },
         )
 
     async def _fetch_initial_candles(self) -> list[dict[str, Any]]:
         if self._bootstrap_unavailable:
-            return []
+            return self._candles
 
         if not self._markets_loaded:
             try:
@@ -193,7 +239,7 @@ class BybitMarketStream:
                 self._bootstrap_source_label = (
                     "Bybit REST via CCXT unavailable in this runtime region; live candles are streamed from WebSocket only"
                 )
-                return []
+                return self._candles
 
         try:
             ohlcv = await self.exchange.fetch_ohlcv(
@@ -208,7 +254,7 @@ class BybitMarketStream:
             self._bootstrap_source_label = (
                 "Bybit REST via CCXT unavailable in this runtime region; live candles are streamed from WebSocket only"
             )
-            return []
+            return self._candles
 
         candles = [
             {
@@ -219,24 +265,51 @@ class BybitMarketStream:
                 "close": float(candle[4]),
                 "volume": float(candle[5]),
                 "confirmed": True,
+                "lastUpdatedAt": now_iso(),
+                "source": "Bybit REST via CCXT",
+                "intervalMs": interval_to_milliseconds(self.interval),
             }
             for candle in ohlcv
         ]
         return sorted(candles, key=lambda candle: candle["time"])
 
-    def _parse_ticker_message(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+    def _parse_ticker_message(self, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
         data = payload.get("data") or {}
-        last_price = data.get("lastPrice")
-        if last_price is None:
-            return None
-
-        return {
-            "price": float(last_price),
-            "lastUpdatedAt": datetime.fromtimestamp(payload.get("ts", 0) / 1000, tz=UTC).isoformat()
+        updated_at = (
+            datetime.fromtimestamp(payload.get("ts", 0) / 1000, tz=UTC).isoformat()
             if payload.get("ts")
-            else now_iso(),
-            "source": "Bybit Public WebSocket",
-        }
+            else now_iso()
+        )
+
+        ticker_payload: dict[str, Any] | None = None
+        last_price = data.get("lastPrice")
+        if last_price is not None:
+            ticker_payload = {
+                "price": float(last_price),
+                "lastUpdatedAt": updated_at,
+                "source": "Bybit Public WebSocket",
+            }
+
+        metrics_changed = False
+        if data.get("fundingRate") is not None:
+            self._derivatives_metrics.funding_rate = float(data["fundingRate"])
+            metrics_changed = True
+        if data.get("openInterest") is not None:
+            self._derivatives_metrics.open_interest = float(data["openInterest"])
+            metrics_changed = True
+        if data.get("nextFundingTime"):
+            self._derivatives_metrics.next_funding_time = datetime.fromtimestamp(
+                int(data["nextFundingTime"]) / 1000,
+                tz=UTC,
+            ).isoformat()
+            metrics_changed = True
+
+        if metrics_changed:
+            self._derivatives_metrics.last_updated_at = updated_at
+            self._derivatives_metrics.status = "ready"
+            self._derivatives_metrics.message = "Funding Rate と Open Interest を Bybit ティッカーから更新しました。"
+
+        return ticker_payload, metrics_changed
 
     def _parse_kline_message(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
         parsed_candles: list[dict[str, Any]] = []
@@ -266,6 +339,21 @@ class BybitMarketStream:
             )
 
         return parsed_candles
+
+    def _upsert_candle(self, candle: dict[str, Any]) -> None:
+        for index in range(len(self._candles) - 1, -1, -1):
+            existing = self._candles[index]
+            if existing["time"] == candle["time"]:
+                self._candles[index] = candle
+                break
+            if existing["time"] < candle["time"]:
+                self._candles.insert(index + 1, candle)
+                break
+        else:
+            self._candles.append(candle)
+
+        if len(self._candles) > settings.history_limit:
+            self._candles = self._candles[-settings.history_limit :]
 
     async def _send_status(self, websocket: WebSocket, status: ConnectionStatus) -> None:
         await self._safe_send_json(
