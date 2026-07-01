@@ -1,2 +1,4 @@
-streamlit
-openai
+fastapi
+uvicorn[standard]
+ccxt
+websockets
