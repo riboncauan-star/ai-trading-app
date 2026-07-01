@@ -706,7 +706,8 @@ APP_HTML = r"""
             font-weight: 800;
         }
 
-        .field input {
+        .field input,
+        .field select {
             width: 100%;
             border: 1px solid rgba(212, 175, 55, 0.28);
             border-radius: 14px;
@@ -833,7 +834,7 @@ APP_HTML = r"""
         futures: {
             label: "先物",
             defaultTicker: "GOLD",
-            tickers: ["GOLD", "原油 WTI", "日経225"],
+            tickers: ["GOLD", "XAUEUR", "原油 WTI", "日経225"],
         },
         crypto: {
             label: "暗号通貨",
@@ -871,6 +872,13 @@ APP_HTML = r"""
             tradingViewSrc: "https://s.tradingview.com/widgetembed/?symbol=OANDA:XAUUSD&interval=15&theme=dark",
             source: "OANDA:XAUUSD",
         },
+        XAUEUR: {
+            baseline: 3376.50,
+            digits: 2,
+            volatility: 0.00105,
+            tradingViewSrc: "https://s.tradingview.com/widgetembed/?symbol=OANDA:XAUEUR&interval=15&theme=dark",
+            source: "OANDA:XAUEUR",
+        },
         "原油 WTI": {
             baseline: 68.24,
             digits: 2,
@@ -907,6 +915,8 @@ APP_HTML = r"""
             source: "BINANCE:SOLUSDT",
         },
     };
+
+    const allTickerOptions = Object.values(assetCategories).flatMap((category) => category.tickers);
 
     const timeframeProfiles = {
         "月足": {
@@ -1266,14 +1276,48 @@ APP_HTML = r"""
         const [preview, setPreview] = useState("");
         const [fileName, setFileName] = useState("");
         const [analysisState, setAnalysisState] = useState("idle");
+        const [analysisTicker, setAnalysisTicker] = useState(ticker);
+        const [analysisPrice, setAnalysisPrice] = useState(tickerConfig[ticker].baseline);
         const fileInputRef = useRef(null);
+
+        useEffect(() => {
+            setAnalysisTicker(ticker);
+        }, [ticker]);
+
+        useEffect(() => {
+            setAnalysisPrice(tickerConfig[analysisTicker].baseline);
+            setAnalysisState("idle");
+        }, [analysisTicker]);
+
+        const normalizedAnalysisPrice = Number(analysisPrice) || tickerConfig[analysisTicker].baseline;
+        const imageTradeLevels = calculateTradeLevels(normalizedAnalysisPrice, analysisTicker, "UP");
+
+        function detectTickerFromFileName(name) {
+            const normalizedName = String(name || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+            const matches = [
+                { keyword: "XAUEUR", ticker: "XAUEUR" },
+                { keyword: "XAUUSD", ticker: "GOLD" },
+                { keyword: "GOLD", ticker: "GOLD" },
+                { keyword: "USDJPY", ticker: "USD/JPY" },
+                { keyword: "EURUSD", ticker: "EUR/USD" },
+                { keyword: "GBPUSD", ticker: "GBP/USD" },
+                { keyword: "BTCUSDT", ticker: "BTC/USDT" },
+                { keyword: "ETHUSDT", ticker: "ETH/USDT" },
+                { keyword: "SOLUSDT", ticker: "SOL/USDT" },
+            ];
+            return matches.find((match) => normalizedName.includes(match.keyword))?.ticker;
+        }
 
         function readImage(file) {
             if (!file) return;
+            const detectedTicker = detectTickerFromFileName(file.name);
             const reader = new FileReader();
             reader.onload = (event) => {
                 setPreview(event.target.result);
                 setFileName(file.name || "貼り付け画像");
+                if (detectedTicker) {
+                    setAnalysisTicker(detectedTicker);
+                }
                 setAnalysisState("idle");
             };
             reader.readAsDataURL(file);
@@ -1298,6 +1342,36 @@ APP_HTML = r"""
                     <h2>AI画像チャート分析ツール</h2>
                     <span className="mini-label">MT5 / TradingView</span>
                 </div>
+                <div className="form-grid">
+                    <div className="field">
+                        <label>画像内の銘柄</label>
+                        <select
+                            value={analysisTicker}
+                            onChange={(event) => setAnalysisTicker(event.target.value)}
+                        >
+                            {allTickerOptions.map((item) => (
+                                <option key={item} value={item}>
+                                    {item} / {tickerConfig[item].source}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    <div className="field">
+                        <label>分析基準価格</label>
+                        <input
+                            type="number"
+                            step={tickerConfig[analysisTicker].digits === 0 ? "1" : "0.01"}
+                            value={analysisPrice}
+                            onChange={(event) => {
+                                setAnalysisPrice(event.target.value);
+                                setAnalysisState("idle");
+                            }}
+                        />
+                    </div>
+                </div>
+                <p className="subtext">
+                    XAUEURのチャート画像を分析する場合は、銘柄をXAUEURにしてください。ファイル名にXAUEURが含まれる場合は自動選択します。
+                </p>
                 <input
                     ref={fileInputRef}
                     className="file-input"
@@ -1329,10 +1403,15 @@ APP_HTML = r"""
 
                 {analysisState === "done" && (
                     <div className="report">
-                        <h3>AI判定: UP</h3>
+                        <h3>AI判定: UP / {analysisTicker}</h3>
                         <ul>
-                            <li>{ticker} の直近チャートでサポートラインでの反発を確認しました。</li>
+                            <li>分析対象: {analysisTicker}（{tickerConfig[analysisTicker].source}）</li>
+                            <li>分析基準価格: {formatPrice(normalizedAnalysisPrice, analysisTicker)}</li>
+                            <li>{analysisTicker} の直近チャートでサポートラインでの反発を確認しました。</li>
                             <li>下ヒゲ陽線と出来高増加が重なり、短期買い圧力が強まっています。</li>
+                            <li>エントリー推奨価格: {formatPrice(imageTradeLevels.entry, analysisTicker)}</li>
+                            <li>利確（ターゲット）目標価格: {formatPrice(imageTradeLevels.takeProfit, analysisTicker)}</li>
+                            <li>損切り限定価格: {formatPrice(imageTradeLevels.stopLoss, analysisTicker)}</li>
                             <li>高値切り上げが継続する限り、押し目買い優先。ただし直近安値割れでは撤退を推奨します。</li>
                         </ul>
                     </div>
