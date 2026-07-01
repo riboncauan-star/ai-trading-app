@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  CandlestickSeries,
   ColorType,
   CrosshairMode,
   createChart,
@@ -166,7 +167,7 @@ function App() {
       },
     })
 
-    const series = chart.addCandlestickSeries({
+    const series = chart.addSeries(CandlestickSeries, {
       upColor: '#16c784',
       downColor: '#ef5350',
       wickUpColor: '#16c784',

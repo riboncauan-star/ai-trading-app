@@ -76,7 +76,7 @@ def _frontend_dist_path(relative_path: str) -> Path:
 
 
 @app.get("/")
-async def serve_frontend_root() -> FileResponse | JSONResponse:
+async def serve_frontend_root():
     index_file = _frontend_dist_path("index.html")
     if index_file.exists():
         return FileResponse(index_file)
@@ -89,7 +89,7 @@ async def serve_frontend_root() -> FileResponse | JSONResponse:
 
 
 @app.get("/{full_path:path}")
-async def serve_frontend_assets(full_path: str) -> FileResponse | JSONResponse:
+async def serve_frontend_assets(full_path: str):
     if full_path.startswith("api/") or full_path.startswith("ws/"):
         return JSONResponse({"message": "Not found"}, status_code=404)
 

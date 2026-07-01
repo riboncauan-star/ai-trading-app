@@ -56,6 +56,8 @@ class BybitMarketStream:
             }
         )
         self._markets_loaded = False
+        self._bootstrap_unavailable = False
+        self._bootstrap_source_label = "Bybit REST via CCXT"
 
     async def close(self) -> None:
         await self.exchange.close()
@@ -167,7 +169,7 @@ class BybitMarketStream:
                         "intervalValue": self.interval,
                     },
                     "dataSource": {
-                        "bootstrap": "Bybit REST via CCXT",
+                        "bootstrap": self._bootstrap_source_label,
                         "live": "Bybit Public WebSocket",
                     },
                     "lastUpdatedAt": now_iso(),
@@ -178,16 +180,36 @@ class BybitMarketStream:
         )
 
     async def _fetch_initial_candles(self) -> list[dict[str, Any]]:
-        if not self._markets_loaded:
-            await self.exchange.load_markets()
-            self._markets_loaded = True
+        if self._bootstrap_unavailable:
+            return []
 
-        ohlcv = await self.exchange.fetch_ohlcv(
-            settings.ccxt_symbol,
-            timeframe=settings.allowed_intervals[self.interval],
-            limit=settings.history_limit,
-            params={"category": "linear"},
-        )
+        if not self._markets_loaded:
+            try:
+                await self.exchange.load_markets()
+                self._markets_loaded = True
+            except Exception as exc:  # pragma: no cover - environment dependent
+                logger.warning("Unable to load Bybit markets for bootstrap candles: %s", exc)
+                self._bootstrap_unavailable = True
+                self._bootstrap_source_label = (
+                    "Bybit REST via CCXT unavailable in this runtime region; live candles are streamed from WebSocket only"
+                )
+                return []
+
+        try:
+            ohlcv = await self.exchange.fetch_ohlcv(
+                settings.ccxt_symbol,
+                timeframe=settings.allowed_intervals[self.interval],
+                limit=settings.history_limit,
+                params={"category": "linear"},
+            )
+        except Exception as exc:  # pragma: no cover - environment dependent
+            logger.warning("Unable to fetch Bybit bootstrap candles: %s", exc)
+            self._bootstrap_unavailable = True
+            self._bootstrap_source_label = (
+                "Bybit REST via CCXT unavailable in this runtime region; live candles are streamed from WebSocket only"
+            )
+            return []
+
         candles = [
             {
                 "time": candle[0],
