@@ -14,8 +14,8 @@
 - `backend/`: FastAPI API
   - REST: `/api/candles`
   - WebSocket: `/ws/candles`
-  - 初期ローソク足は CCXT 経由で Binance から取得
-  - リアルタイム更新は Binance Spot public WebSocket の kline stream から取得
+  - 初期ローソク足は CCXT 経由で Binance market-data API から取得
+  - リアルタイム更新は Binance Spot market-data WebSocket の kline stream から取得
 - `frontend/`: React + TypeScript + TradingView Lightweight Charts
 
 ## 起動方法

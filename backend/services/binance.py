@@ -24,10 +24,19 @@ class MarketDataError(RuntimeError):
 
 class BinanceMarketDataService:
     exchange_name = "binance"
-    source_label = "Binance Spot public API / WebSocket"
+    source_label = "Binance Spot market-data API / WebSocket"
 
     def __init__(self) -> None:
-        self._exchange = ccxt.binance({"enableRateLimit": True})
+        self._exchange = ccxt.binance(
+            {
+                "enableRateLimit": True,
+                "options": {
+                    "defaultType": "spot",
+                    "fetchMarkets": ["spot"],
+                },
+            }
+        )
+        self._exchange.urls["api"]["public"] = "https://data-api.binance.vision/api/v3"
 
     def validate(self, symbol: str, timeframe: str) -> tuple[str, Timeframe]:
         normalized_symbol = symbol.strip().upper().replace("-", "/")
@@ -108,7 +117,7 @@ class BinanceMarketDataService:
 
                 stream_name = self._stream_name(symbol, timeframe)
                 async with websockets.connect(
-                    f"wss://stream.binance.com:9443/ws/{stream_name}",
+                    f"wss://data-stream.binance.vision/ws/{stream_name}",
                     ping_interval=20,
                     ping_timeout=20,
                     close_timeout=5,

@@ -63,7 +63,7 @@ export default function App() {
   const [timeframe, setTimeframe] = useState<Timeframe>(DEFAULT_TIMEFRAME);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [connectionState, setConnectionState] = useState<ConnectionState>("idle");
-  const [source, setSource] = useState("Binance Spot public API / WebSocket");
+  const [source, setSource] = useState("Binance Spot market-data API / WebSocket");
   const [lastUpdate, setLastUpdate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -244,7 +244,7 @@ export default function App() {
           <p className="eyebrow">Phase 1 / Real-time Market Data</p>
           <h1>仮想通貨リアルタイムチャート</h1>
           <p>
-            Binance Spotの公開APIとWebSocketから取得したローソク足を表示します。
+            Binance Spotのmarket-data APIとWebSocketから取得したローソク足を表示します。
             Buy/Sellシグナル、TP/SL、AI判断はPhase 1では無効です。
           </p>
         </div>
