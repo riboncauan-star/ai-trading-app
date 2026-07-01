@@ -1,168 +1,1502 @@
 import streamlit as st
-import openai
-import base64
-import json
-from PIL import Image
-import io
+import streamlit.components.v1 as components
 
-# 1. 画面の基本設定（高級感のある黒とゴールドのテーマを適用）
-st.set_page_config(page_title="Premium Trading AI", page_icon="📈", layout="wide")
 
-# CSSでデザインをプロ仕様の「黒×金」にカスタマイズ
-st.markdown("""
-<style>
-    body, .main, .block-container {
-        background-color: #0b0c10 !important;
-        color: #c5c6c7 !important;
+st.set_page_config(page_title="AIマルチ分析", page_icon="📈", layout="wide")
+
+st.markdown(
+    """
+    <style>
+        html, body, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            background: #000000 !important;
+        }
+        [data-testid="stToolbar"], [data-testid="stDecoration"], footer {
+            display: none !important;
+        }
+        .block-container {
+            padding: 0 !important;
+            max-width: 100% !important;
+        }
+        iframe {
+            display: block;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+APP_HTML = r"""
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIマルチ分析</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #1a1a1a;
+      --panel-soft: #222222;
+      --gold: #D4AF37;
+      --gold-soft: rgba(212, 175, 55, 0.18);
+      --gold-glow: rgba(212, 175, 55, 0.38);
+      --text: #fff8df;
+      --muted: #9b9482;
+      --line: rgba(212, 175, 55, 0.26);
+      --green: #51d88a;
+      --red: #ff6961;
+      --blue: #6ca8ff;
     }
-    h1, h2, h3 {
-        color: #f5a623 !important; /* ゴールド */
-        font-family: 'Helvetica Neue', sans-serif;
+
+    * {
+      box-sizing: border-box;
     }
-    .stButton>button {
-        background-color: #f5a623 !important;
-        color: #0b0c10 !important;
-        font-weight: bold !important;
-        border-radius: 8px !important;
-        border: none !important;
-        width: 100%;
-        transition: all 0.3s;
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans JP", sans-serif;
     }
-    .stButton>button:hover {
-        background-color: #df951e !important;
-        transform: scale(1.02);
+
+    body {
+      overflow-x: hidden;
     }
-    .metric-card {
-        background-color: #1f2833;
-        border: 1px solid #f5a623;
-        border-radius: 10px;
-        padding: 15px;
-        margin-bottom: 10px;
-        text-align: center;
+
+    button,
+    input,
+    select {
+      font: inherit;
     }
-    .metric-title {
-        color: #85929E;
-        font-size: 14px;
+
+    button {
+      cursor: pointer;
     }
+
+    .app {
+      min-height: 100vh;
+      padding: 76px 16px 96px;
+      background:
+        radial-gradient(circle at 50% -20%, rgba(212, 175, 55, 0.22), transparent 38%),
+        radial-gradient(circle at 120% 15%, rgba(212, 175, 55, 0.12), transparent 34%),
+        linear-gradient(180deg, #080808 0%, #000000 48%, #070604 100%);
+    }
+
+    .top-nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: grid;
+      grid-template-columns: 46px 1fr 46px;
+      align-items: center;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.82);
+      backdrop-filter: blur(18px);
+    }
+
+    .nav-icon {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      background: linear-gradient(145deg, rgba(212, 175, 55, 0.16), rgba(255, 255, 255, 0.03));
+      color: var(--gold);
+      box-shadow: 0 0 18px rgba(212, 175, 55, 0.12);
+      font-size: 20px;
+    }
+
+    .top-title {
+      text-align: center;
+      color: var(--gold);
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-shadow: 0 0 22px var(--gold-glow);
+    }
+
+    .content {
+      max-width: 1180px;
+      margin: 0 auto;
+      animation: fadeIn 0.28s ease;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .hero {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: var(--gold);
+      font-size: 12px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      font-size: clamp(28px, 7vw, 54px);
+      line-height: 1.05;
+      letter-spacing: -0.04em;
+    }
+
+    h2 {
+      font-size: 22px;
+      letter-spacing: -0.02em;
+    }
+
+    h3 {
+      font-size: 17px;
+    }
+
+    .muted {
+      color: var(--muted);
+      line-height: 1.65;
+    }
+
+    .grid {
+      display: grid;
+      gap: 14px;
+    }
+
+    .dashboard-grid {
+      grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.8fr);
+      align-items: start;
+    }
+
+    .card {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background:
+        linear-gradient(145deg, rgba(212, 175, 55, 0.09), rgba(255, 255, 255, 0.025) 32%, rgba(26, 26, 26, 0.96)),
+        var(--panel);
+      box-shadow:
+        0 14px 40px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(110deg, rgba(255, 255, 255, 0.08), transparent 28%);
+      opacity: 0.55;
+    }
+
+    .card-inner {
+      position: relative;
+      z-index: 1;
+      padding: 18px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 9px 12px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      transition: 0.18s ease;
+    }
+
+    .pill.active,
+    .pill:hover {
+      border-color: var(--gold);
+      background: var(--gold-soft);
+      color: #fff4c4;
+      box-shadow: 0 0 16px rgba(212, 175, 55, 0.12);
+    }
+
+    .select-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    select,
+    input[type="number"],
+    input[type="text"] {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #0d0d0d;
+      color: var(--text);
+      padding: 0 12px;
+      outline: none;
+    }
+
+    select:focus,
+    input:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.13);
+    }
+
+    .chart-shell {
+      height: 510px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      overflow: hidden;
+      background: #050505;
+    }
+
+    .chart-shell iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      filter: saturate(0.98);
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric {
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      border-radius: 18px;
+      padding: 14px;
+      background: rgba(0, 0, 0, 0.28);
+    }
+
+    .metric-label {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
     .metric-value {
-        color: #ffffff;
-        font-size: 22px;
-        font-weight: bold;
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 800;
+      word-break: break-word;
     }
-</style>
-""", unsafe_allow_html=True)
 
-st.title("🏆 PREMIUM TRADING AI")
-st.subheader("マルチ銘柄・高精度チャート画像自動分析システム")
-st.write("---")
+    .up {
+      color: var(--green);
+    }
 
-# 2. OpenAIのAPIキーの設定
-with st.sidebar:
-    st.header("⚙️ 設定エリア")
-    api_key = st.text_input("OpenAI API Keyを入力してください", type="password")
-    st.write("※画像認識(GPT-4o)を動かすために必要です。")
+    .down {
+      color: var(--red);
+    }
 
-# 3. メイン画面：画像のアップロードエリア
-st.markdown("### 📸 チャート画像をアップロード")
-uploaded_file = st.file_uploader("MT5やTradingViewのスクショを貼り付けてください", type=["png", "jpg", "jpeg"])
+    .wait {
+      color: var(--gold);
+    }
 
-def encode_image(uploaded_file):
-    return base64.b64encode(uploaded_file.read()).decode('utf-8')
+    .bottom-nav {
+      position: fixed;
+      left: 50%;
+      bottom: 12px;
+      z-index: 10;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+      width: min(620px, calc(100% - 20px));
+      transform: translateX(-50%);
+      padding: 7px;
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      background: rgba(0, 0, 0, 0.88);
+      backdrop-filter: blur(20px);
+      box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
+    }
 
-if uploaded_file is not None:
-    image = Image.open(uploaded_file)
-    st.image(image, caption="アップロードされたチャート", use_container_width=True)
-    
-    if st.button("🚀 チャート画像をアップロードしてAI精密分析を開始"):
-        if not api_key:
-            st.error("❌ 左側のサイドバーに OpenAI の API Key を入力してください。")
-        else:
-            with st.spinner("⏳ AIがチャートの形状・銘柄・インジケーターを精密分析中..."):
-                try:
-                    client = openai.OpenAI(api_key=api_key)
-                    base64_image = encode_image(uploaded_file)
-                    
-                    response = client.chat.completions.create(
-                        model="gpt-4o",
-                        messages=[
-                            {
-                                "role": "user",
-                                "content": [
-                                    {
-                                        "type": "text", 
-                                        "text": (
-                                            "あなたはプロのFX・コモディティトレーダー兼高精度OCRシステムです。嘘の数値を出してはいけません。\n"
-                                            "添付されたチャート画像を凝視し、以下の2つの情報を【絶対に正確に】スキャンして、指定のJSON形式でのみ返却してください。\n\n"
-                                            "1. 銘柄名 (例: XAUEUR, USDJPY, XAUUSD, EURUSD など、画像に写っている表記をそのまま正確に判別)\n"
-                                            "2. 現在のリアルタイム価格 (画像右端の現在レートラインや気配値から、ズレなく正確な数字を抽出。例: 3533.49 や 4029.65)\n"
-                                            "3. トレンド判定 ('UP' または 'DOWN')\n\n"
-                                            "返却フォーマット:\n"
-                                            "{\n"
-                                            '  "ticker": "銘柄名",\n'
-                                            '  "base_price": 現在価格の数値,\n'
-                                            '  "trend": "UPまたはDOWN"\n'
-                                            "}"
-                                        )
-                                    },
-                                    {
-                                        "type": "image_url",
-                                        "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}
-                                    }
-                                ]
-                            }
-                        ],
-                        max_tokens=300
-                    )
-                    
-                    result_text = response.choices[0].message.content.strip()
-                    if result_text.startswith("```json"):
-                        result_text = result_text.replace("```json", "").replace("```", "").strip()
-                    
-                    data = json.loads(result_text)
-                    ticker = data.get("ticker", "UNKNOWN")
-                    base_price = float(data.get("base_price", 0.0))
-                    trend = data.get("trend", "UP")
-                    
-                    if trend == "DOWN":
-                        trend_label = "DOWN (下降トレンド・戻り売り推奨)"
-                        entry_min = round(base_price * 1.0005, 2)
-                        entry_max = round(base_price * 1.0015, 2)
-                        tp = round(base_price * 0.995, 2)
-                        sl = round(base_price * 1.004, 2)
-                    else:
-                        trend_label = "UP (上昇トレンド・押し目買い推奨)"
-                        entry_min = round(base_price * 0.9985, 2)
-                        entry_max = round(base_price * 0.9995, 2)
-                        tp = round(base_price * 1.005, 2)
-                        sl = round(base_price * 0.996, 2)
+    .bottom-item {
+      display: grid;
+      place-items: center;
+      gap: 3px;
+      min-height: 58px;
+      border: 0;
+      border-radius: 20px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      transition: 0.18s ease;
+    }
 
-                    st.write("---")
-                    st.success("✨ 分析が完了しました！")
-                    
-                    st.markdown(f"### 📊 AI分析レポート ({ticker})")
-                    
-                    col1, col2, col3 = st.columns(3)
-                    with col1:
-                        st.markdown(f'<div class="metric-card"><div class="metric-title">分析対象銘柄</div><div class="metric-value" style="color:#f5a623;">{ticker}</div></div>', unsafe_allow_html=True)
-                    with col2:
-                        st.markdown(f'<div class="metric-card"><div class="metric-title">スキャン時現在価格</div><div class="metric-value">{base_price:,}</div></div>', unsafe_allow_html=True)
-                    with col3:
-                        st.markdown(f'<div class="metric-card"><div class="metric-title">AIトレンド判定</div><div class="metric-value">{trend_label}</div></div>', unsafe_allow_html=True)
-                    
-                    st.markdown("### 🛠️ 具体的トレード戦略")
-                    recon_col1, recon_col2, recon_col3 = st.columns(3)
-                    with recon_col1:
-                        st.markdown(f'<div class="metric-card" style="border-color:#52BE80;"><div class="metric-title" style="color:#52BE80;">🟢 AI推奨エントリーゾーン</div><div class="metric-value">{entry_min} 〜 {entry_max}</div></div>', unsafe_allow_html=True)
-                    with recon_col2:
-                        st.markdown(f'<div class="metric-card" style="border-color:#2471A3;"><div class="metric-title" style="color:#2471A3;">🔵 AI推奨利確目標 (TP)</div><div class="metric-value">{tp}</div></div>', unsafe_allow_html=True)
-                    with recon_col3:
-                        st.markdown(f'<div class="metric-card" style="border-color:#C0392B;"><div class="metric-title" style="color:#C0392B;">🔴 AI推奨損切り限定価格 (SL)</div><div class="metric-value">{sl}</div></div>', unsafe_allow_html=True)
-                        
-                    st.markdown("### 💡 テクニカル根拠")
-                    st.info(f"直近のチャート構造から {ticker} の現在価格 {base_price} を基準に論理的節目を割り出しました。"
-                            f"現在の節目とボラティリティを考慮し、リスクリワード比が1:2以上の好条件となるポイントにTP（{tp}）およびSL（{sl}）を配置しています。"
-                            "インジケーターの過熱感からもこの戦略の整合性が高く支持されます。")
+    .bottom-item span {
+      font-size: 19px;
+    }
 
-                except Exception as e:
-                    st.error(f"分析中にエラーが発生しました。APIキーが正しいか、または画像の解像度を確認してください。: {e}")
-                    
+    .bottom-item.active {
+      background: linear-gradient(135deg, rgba(212, 175, 55, 0.24), rgba(212, 175, 55, 0.08));
+      color: var(--gold);
+      box-shadow: inset 0 0 0 1px rgba(212, 175, 55, 0.28);
+    }
+
+    .list-grid,
+    .service-grid,
+    .vault-grid,
+    .market-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .list-item,
+    .service-card {
+      display: grid;
+      gap: 8px;
+      min-height: 116px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 16px;
+      background: rgba(255, 255, 255, 0.035);
+    }
+
+    .service-card {
+      text-align: left;
+    }
+
+    .plan-badge {
+      width: fit-content;
+      border-radius: 999px;
+      padding: 4px 9px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      font-size: 12px;
+    }
+
+    .primary-button,
+    .ghost-button {
+      width: 100%;
+      min-height: 46px;
+      border-radius: 16px;
+      font-weight: 800;
+      transition: 0.18s ease;
+    }
+
+    .primary-button {
+      border: 1px solid #f1ce64;
+      background: linear-gradient(135deg, #f7dc7d, var(--gold) 58%, #8d6b18);
+      color: #111;
+      box-shadow: 0 0 22px rgba(212, 175, 55, 0.22);
+    }
+
+    .primary-button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 0 28px rgba(212, 175, 55, 0.34);
+    }
+
+    .ghost-button {
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+    }
+
+    .upload-zone {
+      display: grid;
+      place-items: center;
+      gap: 12px;
+      min-height: 210px;
+      padding: 20px;
+      border: 1.5px dashed rgba(212, 175, 55, 0.55);
+      border-radius: 24px;
+      background:
+        radial-gradient(circle at center, rgba(212, 175, 55, 0.14), transparent 58%),
+        rgba(0, 0, 0, 0.3);
+      text-align: center;
+      transition: 0.18s ease;
+    }
+
+    .upload-zone.drag-over,
+    .upload-zone:focus-within,
+    .upload-zone:hover {
+      border-color: var(--gold);
+      box-shadow: 0 0 24px rgba(212, 175, 55, 0.18);
+    }
+
+    .upload-zone input {
+      display: none;
+    }
+
+    .preview {
+      max-width: 100%;
+      max-height: 260px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      object-fit: contain;
+      background: #050505;
+    }
+
+    .report-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .report-item {
+      border: 1px solid rgba(212, 175, 55, 0.2);
+      border-radius: 16px;
+      padding: 13px;
+      background: rgba(0, 0, 0, 0.22);
+    }
+
+    .report-item.wide {
+      grid-column: 1 / -1;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(0, 0, 0, 0.76);
+      backdrop-filter: blur(14px);
+    }
+
+    .modal {
+      width: min(560px, 100%);
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      background: linear-gradient(145deg, #201b0d, #111);
+      box-shadow: 0 26px 80px rgba(0, 0, 0, 0.65);
+    }
+
+    .risk-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .notice {
+      border: 1px solid rgba(212, 175, 55, 0.24);
+      border-radius: 18px;
+      padding: 13px;
+      background: rgba(212, 175, 55, 0.08);
+      color: #f9edc0;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 920px) {
+      .dashboard-grid,
+      .list-grid,
+      .service-grid,
+      .vault-grid,
+      .market-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .select-row,
+      .metric-grid,
+      .report-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .chart-shell {
+        height: 430px;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .app {
+        padding: 72px 10px 92px;
+      }
+
+      .top-nav {
+        padding: 10px;
+      }
+
+      .card-inner {
+        padding: 14px;
+      }
+
+      .chart-shell {
+        height: 360px;
+      }
+
+      .bottom-nav {
+        bottom: 8px;
+        width: calc(100% - 12px);
+        border-radius: 22px;
+      }
+
+      .bottom-item {
+        min-height: 54px;
+        font-size: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useEffect, useMemo, useRef, useState } = React;
+
+    const CATEGORY_ORDER = ["fx", "futures", "crypto"];
+
+    const CATEGORIES = {
+      fx: {
+        label: "為替 FX",
+        defaultSymbol: "USD/JPY",
+        symbols: ["USD/JPY", "EUR/USD", "GBP/USD"],
+        fundamentals: {
+          tone: "中立からやや強気",
+          reason: "金利差、中央銀行政策、雇用統計、CPIを確認しながら方向感を評価します。",
+        },
+      },
+      futures: {
+        label: "先物",
+        defaultSymbol: "GOLD",
+        symbols: ["GOLD", "XAUEUR", "原油 WTI", "日経225"],
+        fundamentals: {
+          tone: "強気",
+          reason: "金利低下観測、インフレ期待、ドル指数、リスクオン/オフの変化が価格を支えやすい状態です。",
+        },
+      },
+      crypto: {
+        label: "暗号通貨",
+        defaultSymbol: "BTC/USDT",
+        symbols: ["BTC/USDT", "ETH/USDT", "SOL/USDT"],
+        fundamentals: {
+          tone: "やや強気",
+          reason: "ETF資金流入、オンチェーン指標、主要取引所出来高、リスク資産センチメントを統合します。",
+        },
+      },
+    };
+
+    const SYMBOL_SETTINGS = {
+      "USD/JPY": {
+        category: "fx",
+        basePrice: 162.17,
+        decimals: 3,
+        volatility: 0.00055,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=FX:USDJPY&interval=15&theme=dark",
+        currency: "¥",
+      },
+      "EUR/USD": {
+        category: "fx",
+        basePrice: 1.1735,
+        decimals: 5,
+        volatility: 0.0005,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=FX:EURUSD&interval=15&theme=dark",
+        currency: "$",
+      },
+      "GBP/USD": {
+        category: "fx",
+        basePrice: 1.3682,
+        decimals: 5,
+        volatility: 0.0007,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=FX:GBPUSD&interval=15&theme=dark",
+        currency: "$",
+      },
+      GOLD: {
+        category: "futures",
+        basePrice: 3964.66,
+        decimals: 2,
+        volatility: 0.0012,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=OANDA:XAUUSD&interval=15&theme=dark",
+        currency: "$",
+      },
+      XAUEUR: {
+        category: "futures",
+        basePrice: 3500.00,
+        decimals: 2,
+        volatility: 0.00125,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=OANDA:XAUEUR&interval=15&theme=dark",
+        currency: "€",
+      },
+      "原油 WTI": {
+        category: "futures",
+        basePrice: 82.35,
+        decimals: 2,
+        volatility: 0.0016,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=TVC:USOIL&interval=15&theme=dark",
+        currency: "$",
+      },
+      "日経225": {
+        category: "futures",
+        basePrice: 40850,
+        decimals: 0,
+        volatility: 0.0009,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=TVC:NI225&interval=15&theme=dark",
+        currency: "¥",
+      },
+      "BTC/USDT": {
+        category: "crypto",
+        basePrice: 59782.9,
+        decimals: 2,
+        volatility: 0.002,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=BINANCE:BTCUSDT&interval=15&theme=dark",
+        currency: "$",
+      },
+      "ETH/USDT": {
+        category: "crypto",
+        basePrice: 3384.2,
+        decimals: 2,
+        volatility: 0.0024,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=BINANCE:ETHUSDT&interval=15&theme=dark",
+        currency: "$",
+      },
+      "SOL/USDT": {
+        category: "crypto",
+        basePrice: 145.62,
+        decimals: 2,
+        volatility: 0.003,
+        tradingView: "https://s.tradingview.com/widgetembed/?symbol=BINANCE:SOLUSDT&interval=15&theme=dark",
+        currency: "$",
+      },
+    };
+
+    const TIMEFRAMES = {
+      "月足": { style: "長期投資", direction: "UP", signal: "買い / UP" },
+      "週足": { style: "スイング投資", direction: "UP", signal: "買い / UP" },
+      "日足": { style: "ポジショントレード", direction: "UP", signal: "様子見から買い / UP" },
+      "4時間足": { style: "短期スイング", direction: "UP", signal: "買い / UP" },
+      "1時間足": { style: "デイトレード", direction: "DOWN", signal: "売り / DOWN" },
+      "15分足": { style: "スキャルピング", direction: "DOWN", signal: "売り / DOWN" },
+    };
+
+    const SERVICES = [
+      { name: "AIシグナル通知", plan: "Pro", detail: "主要銘柄の売買シナリオをプッシュ通知するモックアップです。" },
+      { name: "投資学習コース", plan: "無料", detail: "時間足、資金管理、エントリー根拠を学ぶコースです。" },
+      { name: "マーケットニュース", plan: "Pro", detail: "金利、雇用統計、CPI、暗号資産ニュースを集約します。" },
+      { name: "リスク管理ツール", plan: "無料", detail: "口座残高と損切り幅から推奨ロットを計算します。" },
+      { name: "バックテスト機能", plan: "Pro", detail: "戦略の過去検証を行う将来拡張のモックアップです。" },
+    ];
+
+    const ALL_SYMBOLS = Object.keys(SYMBOL_SETTINGS);
+
+    function formatPrice(symbol, price) {
+      const settings = SYMBOL_SETTINGS[symbol] || SYMBOL_SETTINGS["USD/JPY"];
+      return `${settings.currency}${Number(price).toLocaleString("ja-JP", {
+        minimumFractionDigits: settings.decimals,
+        maximumFractionDigits: settings.decimals,
+      })}`;
+    }
+
+    function sanitizeSymbolName(rawName) {
+      return String(rawName || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    }
+
+    function detectSymbolFromFilename(filename) {
+      const normalized = sanitizeSymbolName(filename);
+      if (normalized.includes("XAUEUR")) return "XAUEUR";
+      if (normalized.includes("XAUUSD") || normalized.includes("GOLD")) return "GOLD";
+      if (normalized.includes("USDJPY")) return "USD/JPY";
+      if (normalized.includes("EURUSD")) return "EUR/USD";
+      if (normalized.includes("GBPUSD")) return "GBP/USD";
+      if (normalized.includes("BTCUSDT")) return "BTC/USDT";
+      if (normalized.includes("ETHUSDT")) return "ETH/USDT";
+      if (normalized.includes("SOLUSDT")) return "SOL/USDT";
+      return null;
+    }
+
+    function getCategoryForSymbol(symbol) {
+      return SYMBOL_SETTINGS[symbol]?.category || "fx";
+    }
+
+    function calculateTradeLevels(symbol, price, direction) {
+      const settings = SYMBOL_SETTINGS[symbol] || SYMBOL_SETTINGS["USD/JPY"];
+      const decimals = settings.decimals;
+      const round = (value) => Number(value).toFixed(decimals);
+
+      if (direction === "DOWN") {
+        return {
+          entry: round(price * 1.0006),
+          target: round(price * 0.9962),
+          stop: round(price * 1.0024),
+        };
+      }
+
+      return {
+        entry: round(price * 0.9994),
+        target: round(price * 1.0038),
+        stop: round(price * 0.9976),
+      };
+    }
+
+    function calculateAnalysisPlan(symbol, price, judgment) {
+      const decimals = SYMBOL_SETTINGS[symbol]?.decimals ?? 2;
+      const round = (value) => Number(value).toFixed(decimals);
+      const isSell = judgment === "Sell";
+      const isWait = judgment === "Wait";
+
+      if (isSell) {
+        return {
+          entryZone: `${round(price * 1.0002)} 〜 ${round(price * 1.0018)}`,
+          target1: round(price * 0.9963),
+          target2: round(price * 0.9915),
+          stop: round(price * 1.0034),
+          riskReward: "約1:2.0",
+          invalidation: `${round(price * 1.0034)}を明確に上抜けた場合`,
+          strategy: "戻り売り",
+        };
+      }
+
+      if (isWait) {
+        return {
+          entryZone: `${round(price * 0.9990)} 〜 ${round(price * 1.0010)}`,
+          target1: round(price * 1.0025),
+          target2: round(price * 1.0055),
+          stop: round(price * 0.9968),
+          riskReward: "約1:1.5",
+          invalidation: "レンジ上下限のどちらかを明確に抜けるまで見送り",
+          strategy: "見送り",
+        };
+      }
+
+      return {
+        entryZone: `${round(price * 0.9982)} 〜 ${round(price * 0.9998)}`,
+        target1: round(price * 1.0049),
+        target2: round(price * 1.0102),
+        stop: round(price * 0.9960),
+        riskReward: "約1:2.1",
+        invalidation: `${round(price * 0.9960)}を明確に下抜けた場合`,
+        strategy: "押し目買い",
+      };
+    }
+
+    function buildAnalysisReport(symbol, price, timeframe, requestedSide) {
+      const category = getCategoryForSymbol(symbol);
+      const direction = requestedSide === "auto" ? TIMEFRAMES[timeframe].direction : requestedSide;
+      const judgment = direction === "DOWN" ? "Sell" : direction === "WAIT" ? "Wait" : "Buy";
+      const japanese = judgment === "Sell" ? "売り" : judgment === "Wait" ? "見送り" : "買い";
+      const confidence = judgment === "Sell" ? 72 : judgment === "Wait" ? 61 : 78;
+      const plan = calculateAnalysisPlan(symbol, price, judgment);
+      const fund = CATEGORIES[category].fundamentals;
+      const isSell = judgment === "Sell";
+
+      return {
+        symbol,
+        timeframe,
+        judgment,
+        japanese,
+        confidence,
+        strategy: plan.strategy,
+        technical: isSell
+          ? "レジスタンス付近で上値が重く、高値・安値の切り下げと短期移動平均線の下向き傾斜を確認。戻り売りが優勢です。"
+          : "サポートラインでの反発、高値・安値の切り上げ、移動平均線の上向き傾斜を確認。押し目買いが優勢です。",
+        fundamental: `ファンダメンタル評価: ${fund.tone}。理由: ${fund.reason}`,
+        psychology: isSell
+          ? "市場心理評価: やや弱気。理由: 急騰後の利確圧力と節目価格付近の売り注文が意識されています。"
+          : "市場心理評価: やや強気。理由: 下落後の反発局面でショートカバーが入り、買い戻し優勢の心理状態です。",
+        ...plan,
+      };
+    }
+
+    function App() {
+      const [activeTab, setActiveTab] = useState("dashboard");
+      const [category, setCategory] = useState("fx");
+      const [symbol, setSymbol] = useState(CATEGORIES.fx.defaultSymbol);
+      const [timeframe, setTimeframe] = useState("15分足");
+      const [price, setPrice] = useState(SYMBOL_SETTINGS["USD/JPY"].basePrice);
+      const [selectedService, setSelectedService] = useState(null);
+      const [imageData, setImageData] = useState("");
+      const [imageName, setImageName] = useState("");
+      const [analysisSymbol, setAnalysisSymbol] = useState("XAUEUR");
+      const [analysisPrice, setAnalysisPrice] = useState(SYMBOL_SETTINGS.XAUEUR.basePrice);
+      const [analysisSide, setAnalysisSide] = useState("auto");
+      const [isAnalyzing, setIsAnalyzing] = useState(false);
+      const [imageReport, setImageReport] = useState(null);
+      const [dragOver, setDragOver] = useState(false);
+      const fileInputRef = useRef(null);
+
+      const timeframeInfo = TIMEFRAMES[timeframe];
+      const symbolSettings = SYMBOL_SETTINGS[symbol];
+      const tradeLevels = useMemo(
+        () => calculateTradeLevels(symbol, price, timeframeInfo.direction),
+        [symbol, price, timeframeInfo.direction]
+      );
+
+      useEffect(() => {
+        setPrice(SYMBOL_SETTINGS[symbol].basePrice);
+      }, [symbol, timeframe]);
+
+      useEffect(() => {
+        const interval = window.setInterval(() => {
+          setPrice((current) => {
+            const settings = SYMBOL_SETTINGS[symbol];
+            const directionalBias = timeframeInfo.direction === "UP" ? 0.00016 : -0.00016;
+            const randomMove = (Math.random() - 0.5) * settings.volatility;
+            const next = current * (1 + directionalBias + randomMove);
+            return Number(next.toFixed(settings.decimals + 2));
+          });
+        }, 2400);
+
+        return () => window.clearInterval(interval);
+      }, [symbol, timeframeInfo.direction]);
+
+      useEffect(() => {
+        setAnalysisPrice(SYMBOL_SETTINGS[analysisSymbol].basePrice);
+      }, [analysisSymbol]);
+
+      useEffect(() => {
+        const onPaste = (event) => {
+          const items = Array.from(event.clipboardData?.items || []);
+          const imageItem = items.find((item) => item.type.startsWith("image/"));
+          if (!imageItem) return;
+
+          const file = imageItem.getAsFile();
+          if (file) {
+            event.preventDefault();
+            loadImageFile(file, "クリップボード画像");
+          }
+        };
+
+        window.addEventListener("paste", onPaste);
+        return () => window.removeEventListener("paste", onPaste);
+      }, []);
+
+      function handleCategoryChange(nextCategory) {
+        setCategory(nextCategory);
+        const nextSymbol = CATEGORIES[nextCategory].defaultSymbol;
+        setSymbol(nextSymbol);
+        setPrice(SYMBOL_SETTINGS[nextSymbol].basePrice);
+      }
+
+      function handleSymbolChange(nextSymbol) {
+        setSymbol(nextSymbol);
+        setCategory(getCategoryForSymbol(nextSymbol));
+        setPrice(SYMBOL_SETTINGS[nextSymbol].basePrice);
+      }
+
+      function loadImageFile(file, fallbackName) {
+        if (!file || !file.type.startsWith("image/")) return;
+        const name = file.name || fallbackName || "チャート画像";
+        const detected = detectSymbolFromFilename(name);
+        const reader = new FileReader();
+        reader.onload = () => {
+          setImageData(reader.result);
+          setImageName(name);
+          setImageReport(null);
+          if (detected) {
+            setAnalysisSymbol(detected);
+            setAnalysisPrice(SYMBOL_SETTINGS[detected].basePrice);
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function handleFileInput(event) {
+        const file = event.target.files?.[0];
+        loadImageFile(file);
+        event.target.value = "";
+      }
+
+      function handleDrop(event) {
+        event.preventDefault();
+        setDragOver(false);
+        const file = event.dataTransfer.files?.[0];
+        loadImageFile(file);
+      }
+
+      function startImageAnalysis() {
+        if (!imageData) {
+          setImageReport({
+            error: "先にチャート画像をアップロード、ドラッグ&ドロップ、またはCtrl+V / Cmd+Vで貼り付けてください。",
+          });
+          return;
+        }
+
+        setIsAnalyzing(true);
+        setImageReport(null);
+        window.setTimeout(() => {
+          setImageReport(buildAnalysisReport(analysisSymbol, Number(analysisPrice), timeframe, analysisSide));
+          setIsAnalyzing(false);
+        }, 1100);
+      }
+
+      function renderDashboard() {
+        return (
+          <div className="content">
+            <section className="hero">
+              <div className="eyebrow">Premium Trading AI</div>
+              <h1>AIマルチ分析</h1>
+              <p className="muted">FX・先物・暗号通貨を同一画面で分析。黒とゴールドを基調にしたラグジュアリーAIトレーディング画面です。</p>
+            </section>
+
+            <div className="grid dashboard-grid">
+              <div className="grid">
+                <div className="card">
+                  <div className="card-inner">
+                    <div className="select-row">
+                      <div className="field">
+                        <label>資産カテゴリ</label>
+                        <select value={category} onChange={(event) => handleCategoryChange(event.target.value)}>
+                          {CATEGORY_ORDER.map((key) => (
+                            <option key={key} value={key}>{CATEGORIES[key].label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label>銘柄</label>
+                        <select value={symbol} onChange={(event) => handleSymbolChange(event.target.value)}>
+                          {CATEGORIES[category].symbols.map((item) => (
+                            <option key={item} value={item}>{item}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label>時間足</label>
+                        <select value={timeframe} onChange={(event) => setTimeframe(event.target.value)}>
+                          {Object.keys(TIMEFRAMES).map((item) => (
+                            <option key={item} value={item}>{item}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="chart-shell">
+                      <iframe title={`${symbol} TradingView chart`} src={symbolSettings.tradingView}></iframe>
+                    </div>
+                  </div>
+                </div>
+
+                <ImageAnalysisPanel
+                  analysisSymbol={analysisSymbol}
+                  setAnalysisSymbol={setAnalysisSymbol}
+                  analysisPrice={analysisPrice}
+                  setAnalysisPrice={setAnalysisPrice}
+                  analysisSide={analysisSide}
+                  setAnalysisSide={setAnalysisSide}
+                  imageData={imageData}
+                  imageName={imageName}
+                  isAnalyzing={isAnalyzing}
+                  imageReport={imageReport}
+                  startImageAnalysis={startImageAnalysis}
+                  fileInputRef={fileInputRef}
+                  handleFileInput={handleFileInput}
+                  handleDrop={handleDrop}
+                  dragOver={dragOver}
+                  setDragOver={setDragOver}
+                  timeframe={timeframe}
+                />
+              </div>
+
+              <aside className="grid">
+                <div className="card">
+                  <div className="card-inner">
+                    <div className="section-title">
+                      <h2>ライブ価格シミュレーション</h2>
+                      <span className={timeframeInfo.direction === "UP" ? "up" : "down"}>{timeframeInfo.signal}</span>
+                    </div>
+                    <div className="metric-grid">
+                      <div className="metric">
+                        <div className="metric-label">現在価格</div>
+                        <div className="metric-value">{formatPrice(symbol, price)}</div>
+                      </div>
+                      <div className="metric">
+                        <div className="metric-label">売買スタイル</div>
+                        <div className="metric-value">{timeframeInfo.style}</div>
+                      </div>
+                      <div className="metric">
+                        <div className="metric-label">方向性</div>
+                        <div className={`metric-value ${timeframeInfo.direction === "UP" ? "up" : "down"}`}>{timeframeInfo.direction}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-inner">
+                    <div className="section-title">
+                      <h2>AI売買価格</h2>
+                    </div>
+                    <div className="grid">
+                      <div className="metric">
+                        <div className="metric-label">エントリー推奨価格</div>
+                        <div className="metric-value">{formatPrice(symbol, tradeLevels.entry)}</div>
+                      </div>
+                      <div className="metric">
+                        <div className="metric-label">利確ターゲット</div>
+                        <div className="metric-value up">{formatPrice(symbol, tradeLevels.target)}</div>
+                      </div>
+                      <div className="metric">
+                        <div className="metric-label">損切り限定価格</div>
+                        <div className="metric-value down">{formatPrice(symbol, tradeLevels.stop)}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-inner">
+                    <h2>AI判定文</h2>
+                    <p className="muted" style={{ marginTop: 10 }}>
+                      {symbol}の{timeframe}は{timeframeInfo.style}向けです。現在のAI方向性は
+                      {timeframeInfo.direction === "UP" ? " 買い優勢" : " 売り優勢"}で、ライブ価格を基準に
+                      エントリー・利確・損切りを自動算出しています。
+                    </p>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        );
+      }
+
+      function renderSymbols() {
+        return (
+          <div className="content">
+            <section className="hero">
+              <div className="eyebrow">Watchlist</div>
+              <h1>銘柄一覧</h1>
+              <p className="muted">FX、先物、暗号通貨の対象銘柄を一覧表示します。</p>
+            </section>
+            <div className="grid list-grid">
+              {CATEGORY_ORDER.map((key) => (
+                <div className="card" key={key}>
+                  <div className="card-inner">
+                    <h2>{CATEGORIES[key].label}</h2>
+                    <div className="grid" style={{ marginTop: 12 }}>
+                      {CATEGORIES[key].symbols.map((item) => (
+                        <button
+                          className="list-item"
+                          key={item}
+                          onClick={() => {
+                            handleSymbolChange(item);
+                            setActiveTab("dashboard");
+                          }}
+                        >
+                          <strong>{item}</strong>
+                          <span className="muted">基準価格 {formatPrice(item, SYMBOL_SETTINGS[item].basePrice)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      function renderServices() {
+        return (
+          <div className="content">
+            <section className="hero">
+              <div className="eyebrow">AI Services</div>
+              <h1>サービス</h1>
+              <p className="muted">AIツール、学習、ニュース、リスク管理、バックテストをまとめたサービス画面です。</p>
+            </section>
+            <div className="grid service-grid">
+              {SERVICES.map((service) => (
+                <button className="service-card" key={service.name} onClick={() => setSelectedService(service)}>
+                  <span className="plan-badge">{service.plan}</span>
+                  <h2>{service.name}</h2>
+                  <p className="muted">{service.detail}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      function renderVault() {
+        const items = [
+          ["分析履歴", "過去のAI分析レポートを保存する将来拡張エリアです。"],
+          ["ウォッチリスト", "重要銘柄と価格帯を管理します。"],
+          ["取引ノート", "エントリー根拠、反省、改善点を記録します。"],
+        ];
+
+        return (
+          <div className="content">
+            <section className="hero">
+              <div className="eyebrow">Vault</div>
+              <h1>保管庫</h1>
+              <p className="muted">分析履歴、ウォッチリスト、取引ノートを一元管理する画面です。</p>
+            </section>
+            <div className="grid vault-grid">
+              {items.map(([title, text]) => (
+                <div className="card" key={title}>
+                  <div className="card-inner">
+                    <h2>{title}</h2>
+                    <p className="muted" style={{ marginTop: 10 }}>{text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      function renderMarket() {
+        const markets = [
+          ["ドル指数", "やや弱含み", "米金利低下観測により上値が抑えられています。"],
+          ["株価指数", "リスクオン", "主要指数が底堅く推移し、リスク資産に資金が入りやすい状態です。"],
+          ["暗号資産", "強弱混在", "ETF資金流入は支援材料ですが、短期の利確圧力も残ります。"],
+        ];
+
+        return (
+          <div className="content">
+            <section className="hero">
+              <div className="eyebrow">Market Overview</div>
+              <h1>マーケット</h1>
+              <p className="muted">市場概況、リスクオン/オフ、主要テーマを確認します。</p>
+            </section>
+            <div className="grid market-grid">
+              {markets.map(([title, status, text]) => (
+                <div className="card" key={title}>
+                  <div className="card-inner">
+                    <div className="section-title">
+                      <h2>{title}</h2>
+                      <span className="plan-badge">{status}</span>
+                    </div>
+                    <p className="muted">{text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <main className="app">
+          <header className="top-nav">
+            <div className="nav-icon">👤</div>
+            <div className="top-title">AIマルチ分析</div>
+            <div className="nav-icon">⌕</div>
+          </header>
+
+          {activeTab === "dashboard" && renderDashboard()}
+          {activeTab === "symbols" && renderSymbols()}
+          {activeTab === "services" && renderServices()}
+          {activeTab === "vault" && renderVault()}
+          {activeTab === "market" && renderMarket()}
+
+          <nav className="bottom-nav" aria-label="メインナビゲーション">
+            {[
+              ["dashboard", "⌂", "ダッシュボード"],
+              ["symbols", "☷", "銘柄一覧"],
+              ["services", "✦", "サービス"],
+              ["vault", "▣", "保管庫"],
+              ["market", "◌", "マーケット"],
+            ].map(([tab, icon, label]) => (
+              <button
+                key={tab}
+                className={`bottom-item ${activeTab === tab ? "active" : ""}`}
+                onClick={() => setActiveTab(tab)}
+              >
+                <span>{icon}</span>
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {selectedService && (
+            <ServiceModal service={selectedService} onClose={() => setSelectedService(null)} />
+          )}
+        </main>
+      );
+    }
+
+    function ImageAnalysisPanel(props) {
+      const {
+        analysisSymbol,
+        setAnalysisSymbol,
+        analysisPrice,
+        setAnalysisPrice,
+        analysisSide,
+        setAnalysisSide,
+        imageData,
+        imageName,
+        isAnalyzing,
+        imageReport,
+        startImageAnalysis,
+        fileInputRef,
+        handleFileInput,
+        handleDrop,
+        dragOver,
+        setDragOver,
+        timeframe,
+      } = props;
+
+      const displaySymbolPrice = formatPrice(analysisSymbol, Number(analysisPrice || 0));
+
+      return (
+        <div className="card">
+          <div className="card-inner">
+            <div className="section-title">
+              <div>
+                <h2>AI画像チャート分析</h2>
+                <p className="muted">画像ファイル選択、ドラッグ&ドロップ、Ctrl+V / Cmd+V貼り付けに対応しています。</p>
+              </div>
+              <span className="plan-badge">貼り付け対応</span>
+            </div>
+
+            <div className="select-row">
+              <div className="field">
+                <label>画像内の銘柄</label>
+                <select value={analysisSymbol} onChange={(event) => setAnalysisSymbol(event.target.value)}>
+                  {ALL_SYMBOLS.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>分析基準価格</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={analysisPrice}
+                  onChange={(event) => setAnalysisPrice(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>売買判断</label>
+                <select value={analysisSide} onChange={(event) => setAnalysisSide(event.target.value)}>
+                  <option value="auto">時間足から自動</option>
+                  <option value="UP">Buy（買い）</option>
+                  <option value="DOWN">Sell（売り）</option>
+                  <option value="WAIT">Wait（見送り）</option>
+                </select>
+              </div>
+            </div>
+
+            <div
+              className={`upload-zone ${dragOver ? "drag-over" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+              tabIndex="0"
+            >
+              <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileInput} />
+              {imageData ? (
+                <>
+                  <img className="preview" src={imageData} alt="貼り付けまたはアップロードされたチャート" />
+                  <p className="muted">{imageName || "貼り付け画像"} / 分析対象 {analysisSymbol} / 基準価格 {displaySymbolPrice}</p>
+                </>
+              ) : (
+                <>
+                  <h3>チャート画像をここへ貼り付け</h3>
+                  <p className="muted">この枠をクリックしてからCtrl+V / Cmd+V、またはスクリーンショット画像をドラッグ&ドロップしてください。</p>
+                </>
+              )}
+              <button className="ghost-button" onClick={() => fileInputRef.current?.click()}>
+                画像ファイルを選択
+              </button>
+            </div>
+
+            <div style={{ marginTop: 12 }}>
+              <button className="primary-button" onClick={startImageAnalysis} disabled={isAnalyzing}>
+                {isAnalyzing ? "AIがチャートの形状を分析中..." : "チャート画像をアップロードしてAI分析"}
+              </button>
+            </div>
+
+            {isAnalyzing && (
+              <p className="notice" style={{ marginTop: 12 }}>AIがチャートの形状を分析中...</p>
+            )}
+
+            {imageReport?.error && (
+              <p className="notice" style={{ marginTop: 12 }}>{imageReport.error}</p>
+            )}
+
+            {imageReport && !imageReport.error && (
+              <AnalysisReport report={imageReport} />
+            )}
+
+            <p className="notice" style={{ marginTop: 12 }}>
+              XAUEURはXAUUSD/GOLDと混同しやすいため、このパネルでは分析対象銘柄を明示的に選択できます。
+              ファイル名にXAUEURが含まれる場合は自動でXAUEURへ切り替え、初期基準価格は€3500.00を使用します。
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    function AnalysisReport({ report }) {
+      return (
+        <div style={{ marginTop: 14 }}>
+          <div className="section-title">
+            <h2>疑似AI分析レポート</h2>
+            <span className={report.judgment === "Sell" ? "down" : report.judgment === "Wait" ? "wait" : "up"}>
+              {report.judgment}（{report.japanese}）
+            </span>
+          </div>
+          <div className="report-grid">
+            <div className="report-item">
+              <div className="metric-label">分析対象銘柄</div>
+              <div className="metric-value">{report.symbol}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">分析対象時間足</div>
+              <div className="metric-value">{report.timeframe}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">AI総合判断</div>
+              <div className="metric-value">{report.judgment}（{report.japanese}）</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">信頼度</div>
+              <div className="metric-value">{report.confidence}%</div>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">推奨戦略</div>
+              <div className="metric-value">{report.strategy}</div>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">テクニカル分析コメント</div>
+              <p className="muted">{report.technical}</p>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">ファンダメンタル分析コメント</div>
+              <p className="muted">{report.fundamental}</p>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">市場心理分析コメント</div>
+              <p className="muted">{report.psychology}</p>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">エントリーゾーン</div>
+              <div className="metric-value">{report.entryZone}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">利確目標1</div>
+              <div className="metric-value up">{report.target1}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">利確目標2</div>
+              <div className="metric-value up">{report.target2}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">損切り価格</div>
+              <div className="metric-value down">{report.stop}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">リスクリワード比</div>
+              <div className="metric-value">{report.riskReward}</div>
+            </div>
+            <div className="report-item">
+              <div className="metric-label">無効化条件</div>
+              <div className="metric-value">{report.invalidation}</div>
+            </div>
+            <div className="report-item wide">
+              <div className="metric-label">注意事項</div>
+              <p className="muted">この分析は投資判断の補助情報です。実際の取引では資金管理を徹底し、最終判断はご自身で行ってください。</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function ServiceModal({ service, onClose }) {
+      return (
+        <div className="modal-backdrop" onClick={onClose}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="card-inner">
+              <div className="section-title">
+                <div>
+                  <span className="plan-badge">{service.plan}</span>
+                  <h2 style={{ marginTop: 8 }}>{service.name}</h2>
+                </div>
+                <button className="nav-icon" onClick={onClose}>×</button>
+              </div>
+              {service.name === "リスク管理ツール" ? <RiskTool /> : <p className="muted">{service.detail} 現在はモックアップ表示です。</p>}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function RiskTool() {
+      const [balance, setBalance] = useState(1000000);
+      const [risk, setRisk] = useState(2);
+      const [stopPips, setStopPips] = useState(30);
+      const [pipValue, setPipValue] = useState(1000);
+
+      const allowedLoss = balance * (risk / 100);
+      const lot = stopPips * pipValue > 0 ? allowedLoss / (stopPips * pipValue) : 0;
+      const estimatedPip = pipValue * lot;
+
+      return (
+        <div className="grid">
+          <div className="risk-grid">
+            <NumberField label="口座残高（円）" value={balance} setValue={setBalance} />
+            <NumberField label="許容リスク（%）" value={risk} setValue={setRisk} />
+            <NumberField label="損切り幅（pips）" value={stopPips} setValue={setStopPips} />
+            <NumberField label="1ロットあたりpip価値（円）" value={pipValue} setValue={setPipValue} />
+          </div>
+          <div className="metric-grid">
+            <div className="metric">
+              <div className="metric-label">許容損失額</div>
+              <div className="metric-value">¥{allowedLoss.toLocaleString("ja-JP", { maximumFractionDigits: 0 })}</div>
+            </div>
+            <div className="metric">
+              <div className="metric-label">推奨ポジションサイズ</div>
+              <div className="metric-value">{lot.toFixed(2)} ロット</div>
+            </div>
+            <div className="metric">
+              <div className="metric-label">概算pip価値</div>
+              <div className="metric-value">¥{estimatedPip.toLocaleString("ja-JP", { maximumFractionDigits: 0 })}</div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function NumberField({ label, value, setValue }) {
+      return (
+        <div className="field">
+          <label>{label}</label>
+          <input type="number" value={value} onChange={(event) => setValue(Number(event.target.value))} />
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
+"""
+
+components.html(APP_HTML, height=1800, scrolling=True)
