@@ -40,6 +40,11 @@ class BybitBackgroundCollector:
         self.repository = repository
         self.runtime_state = CollectorRuntimeState()
         self._stop_event = asyncio.Event()
+        self._latest_derivatives_metrics: dict[str, Any] = {
+            "funding_rate": None,
+            "open_interest": None,
+            "next_funding_time": None,
+        }
 
     async def stop(self) -> None:
         self._stop_event.set()
@@ -118,11 +123,24 @@ class BybitBackgroundCollector:
         if data.get("nextFundingTime"):
             next_funding_time = int(data["nextFundingTime"])
 
+        if data.get("fundingRate") is not None:
+            self._latest_derivatives_metrics["funding_rate"] = float(data["fundingRate"])
+        if data.get("openInterest") is not None:
+            self._latest_derivatives_metrics["open_interest"] = float(data["openInterest"])
+        if next_funding_time is not None:
+            self._latest_derivatives_metrics["next_funding_time"] = next_funding_time
+
+        if (
+            self._latest_derivatives_metrics["funding_rate"] is None
+            and self._latest_derivatives_metrics["open_interest"] is None
+        ):
+            return
+
         snapshot = {
             "minute_bucket": minute_bucket,
-            "funding_rate": float(data["fundingRate"]) if data.get("fundingRate") is not None else None,
-            "open_interest": float(data["openInterest"]) if data.get("openInterest") is not None else None,
-            "next_funding_time": next_funding_time,
+            "funding_rate": self._latest_derivatives_metrics["funding_rate"],
+            "open_interest": self._latest_derivatives_metrics["open_interest"],
+            "next_funding_time": self._latest_derivatives_metrics["next_funding_time"],
             "source": "Bybit Public WebSocket / tickers.BTCUSDT",
             "observed_at": datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC).isoformat(),
         }
