@@ -42,6 +42,12 @@ APP_RELOAD=1 python3 app.py
 
 - `data/market_data.sqlite3`
 
+### 正式本番蓄積開始
+
+- 蓄積開始: `2026-07-01 04:16:38 UTC`
+- 起動方法: `python3 app.py`
+- 実行形態: 長時間稼働用の collector をバックグラウンドで常時実行
+
 ### 再接続ポリシー
 
 collector は WebSocket 断や一時エラー時に再接続します。
