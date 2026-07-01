@@ -1,22 +1,46 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from .backtest import BacktestRequest, backtest_status, run_backtest
+from .collector import BybitBackgroundCollector
 from .config import settings
 from .market_stream import BybitMarketStream
+from .storage import MarketDataRepository
 from .technical_indicators import IndicatorConfig
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    repository = MarketDataRepository(settings.database_path)
+    collector = BybitBackgroundCollector(repository)
+    collector_task = asyncio.create_task(collector.run_forever())
+
+    app.state.repository = repository
+    app.state.collector = collector
+    app.state.collector_task = collector_task
+
+    try:
+        yield
+    finally:
+        await collector.stop()
+        collector_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await collector_task
+        repository.close()
+
 
 app = FastAPI(
     title="Crypto Chart Analysis App",
-    description="Phase 1: Bybit BTC/USDT perpetual live price and candlestick stream.",
+    description="Phase 3 Step B: Bybit live stream, technical indicators, persistent accumulation, and backtest engine.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -54,7 +78,19 @@ async def config() -> dict[str, object]:
             "movingAverageMin": settings.min_moving_average_period,
             "movingAverageMax": settings.max_moving_average_period,
         },
-        "phase": "phase-2",
+        "storage": {
+            "databasePath": str(settings.database_path),
+            "confirmedCandleInterval": "1m",
+            "higherTimeframesGeneratedFrom": "1m resampling",
+        },
+        "backtestDefaults": {
+            "initialCapital": settings.backtest_default_initial_capital,
+            "minCandles": settings.backtest_default_min_candles,
+            "slippageBps": settings.backtest_default_slippage_bps,
+            "makerFeeRate": settings.backtest_default_maker_fee_rate,
+            "takerFeeRate": settings.backtest_default_taker_fee_rate,
+        },
+        "phase": "phase-3-step-b",
     }
 
 
@@ -102,6 +138,39 @@ async def market_stream(websocket: WebSocket) -> None:
         await streamer.run(websocket)
     finally:
         await streamer.close()
+
+
+@app.get("/api/storage/status")
+async def storage_status(request: Request) -> dict[str, object]:
+    repository: MarketDataRepository = request.app.state.repository
+    collector: BybitBackgroundCollector = request.app.state.collector
+    return {
+        "storage": repository.get_storage_status(),
+        "collector": collector.runtime_state.to_payload(),
+    }
+
+
+@app.get("/api/backtest/status")
+async def backtest_readiness(
+    request: Request,
+    interval: str = settings.default_interval,
+    minCandles: int = settings.backtest_default_min_candles,
+) -> dict[str, object]:
+    if interval not in settings.allowed_intervals:
+        return {
+            "status": "error",
+            "message": f"Unsupported interval: {interval}",
+            "allowedIntervals": settings.allowed_intervals,
+        }
+
+    repository: MarketDataRepository = request.app.state.repository
+    return backtest_status(repository, interval=interval, min_candles=minCandles)
+
+
+@app.post("/api/backtest/run")
+async def run_backtest_endpoint(request: Request, payload: BacktestRequest) -> dict[str, object]:
+    repository: MarketDataRepository = request.app.state.repository
+    return run_backtest(repository, payload)
 
 
 def _frontend_dist_path(relative_path: str) -> Path:

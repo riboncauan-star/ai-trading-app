@@ -20,6 +20,14 @@ class Settings:
     default_macd_signal_period: int = 9
     min_moving_average_period: int = 2
     max_moving_average_period: int = 200
+    database_path: Path = field(
+        default_factory=lambda: Path(__file__).resolve().parents[1] / "data" / "market_data.sqlite3"
+    )
+    backtest_default_initial_capital: float = 10_000.0
+    backtest_default_min_candles: int = 1_000
+    backtest_default_slippage_bps: float = 2.0
+    backtest_default_maker_fee_rate: float = 0.0002
+    backtest_default_taker_fee_rate: float = 0.00055
     allowed_intervals: dict[str, str] = field(
         default_factory=lambda: {
             "1": "1m",
