@@ -84,13 +84,16 @@ def render_python_analysis_panel() -> None:
                 key=f"python_price_{symbol}",
             )
 
+            st.markdown("### チャート画像貼り付け分析")
+            st.caption("iPhone/Replitでは直接貼り付けが制限される場合があります。スクショを写真またはファイルに保存して、ここからアップロードしてください。")
             uploaded = st.file_uploader(
-                "チャート画像を選択（貼り付け画像を保存した場合はこちら）",
+                "チャート画像を貼り付け/アップロード（スマホはスクショ保存→選択）",
                 type=["png", "jpg", "jpeg"],
                 key="python_chart_image",
             )
             if uploaded is not None:
                 st.image(uploaded, caption="分析対象チャート画像", use_container_width=True)
+                st.success(f"画像を読み込みました: {uploaded.name}")
 
             analyze = st.button("PythonエンジンでAI分析", type="primary", use_container_width=True)
             st.markdown("</div>", unsafe_allow_html=True)
@@ -105,7 +108,7 @@ def render_python_analysis_panel() -> None:
             timeframe=timeframe,
             requested_side=DIRECTION_OPTIONS[direction_label],
         )
-        _render_report(report)
+        _render_report(report, uploaded.name if uploaded is not None else None)
     else:
         st.info("入力を確認して「PythonエンジンでAI分析」を押すと、Python側で算出したレポートが表示されます。")
 
@@ -128,7 +131,7 @@ def _render_tradingview_card(symbol: str) -> None:
     st.markdown("</div>", unsafe_allow_html=True)
 
 
-def _render_report(report) -> None:
+def _render_report(report, image_name: str | None = None) -> None:
     st.markdown('<div class="python-card report-card">', unsafe_allow_html=True)
     st.subheader(f"Python AI分析レポート: {report.symbol}")
 
@@ -146,6 +149,10 @@ def _render_report(report) -> None:
     trade_cols[4].metric("RR比", report.risk_reward)
 
     st.markdown("#### 分析コメント")
+    if image_name:
+        st.success(f"画像分析入力: {image_name}")
+    else:
+        st.info("画像未アップロード: 銘柄・価格・時間足の入力値から分析しています。")
     st.write(report.technical)
     st.write(report.fundamental)
     st.write(report.psychology)

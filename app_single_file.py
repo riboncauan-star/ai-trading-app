@@ -107,9 +107,12 @@ def main() -> None:
             step=price_step(symbol),
             format=f"%.{settings.decimals}f",
         )
-        uploaded = st.file_uploader("チャート画像を選択", type=["png", "jpg", "jpeg"])
+        st.markdown("### チャート画像貼り付け分析")
+        st.caption("iPhone/Replitでは直接貼り付けが制限される場合があります。スクショを写真またはファイルに保存して、ここからアップロードしてください。")
+        uploaded = st.file_uploader("チャート画像を貼り付け/アップロード（スマホはスクショ保存→選択）", type=["png", "jpg", "jpeg"])
         if uploaded is not None:
             st.image(uploaded, caption="分析対象チャート画像", use_container_width=True)
+            st.success(f"画像を読み込みました: {uploaded.name}")
         analyze = st.button("PythonエンジンでAI分析", type="primary", use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -118,7 +121,7 @@ def main() -> None:
 
     if analyze:
         report = build_report(symbol, price, timeframe, DIRECTION_OPTIONS[direction_label])
-        render_report(report)
+        render_report(report, uploaded.name if uploaded is not None else None)
     else:
         st.info("入力後に「PythonエンジンでAI分析」を押してください。")
 
@@ -314,7 +317,7 @@ def confidence_score(judgment: str, indicator_score: int, momentum_score: int) -
     return round(66 + indicator_score * 0.07 + momentum_score * 0.08)
 
 
-def render_report(report: dict) -> None:
+def render_report(report: dict, image_name: str | None = None) -> None:
     st.markdown('<div class="card report-card">', unsafe_allow_html=True)
     st.subheader(f"AI分析レポート: {report['symbol']}")
     cols = st.columns(4)
@@ -331,6 +334,10 @@ def render_report(report: dict) -> None:
     trade_cols[4].metric("RR比", report["risk_reward"])
 
     st.markdown("#### 分析コメント")
+    if image_name:
+        st.success(f"画像分析入力: {image_name}")
+    else:
+        st.info("画像未アップロード: 銘柄・価格・時間足の入力値から分析しています。")
     st.write(report["technical"])
     st.write(report["fundamental"])
     st.write(report["psychology"])
