@@ -1,6 +1,8 @@
 import streamlit as st
 import streamlit.components.v1 as components
 
+from streamlit_ui import render_python_analysis_panel
+
 
 st.set_page_config(page_title="AIマルチ分析", page_icon="📈", layout="wide")
 
@@ -14,7 +16,7 @@ st.markdown(
             display: none !important;
         }
         .block-container {
-            padding: 0 !important;
+            padding: 0 14px 34px !important;
             max-width: 100% !important;
         }
         iframe {
@@ -1664,4 +1666,7 @@ APP_HTML = r"""
 </html>
 """
 
-components.html(APP_HTML, height=1800, scrolling=True)
+render_python_analysis_panel()
+
+with st.expander("React版フル画面UIを表示", expanded=False):
+    components.html(APP_HTML, height=1800, scrolling=True)
