@@ -463,11 +463,54 @@ APP_HTML = r"""
           linear-gradient(135deg, rgba(212, 175, 55, 0.12), transparent),
           rgba(255, 255, 255, 0.035);
         text-align: center;
+        outline: none;
+      }
+
+      .drop-zone:focus,
+      .drop-zone:focus-within {
+        border-color: var(--gold);
+        box-shadow: inset 0 0 28px rgba(212, 175, 55, 0.16), 0 0 0 3px rgba(212, 175, 55, 0.12);
       }
 
       .drop-zone.dragging {
         border-color: var(--gold);
         box-shadow: inset 0 0 28px rgba(212, 175, 55, 0.2);
+      }
+
+      .paste-catcher {
+        width: min(100%, 420px);
+        min-height: 44px;
+        resize: none;
+        border: 1px solid rgba(212, 175, 55, 0.32);
+        border-radius: 14px;
+        padding: 11px 12px;
+        color: var(--text);
+        background: rgba(0, 0, 0, 0.42);
+        text-align: center;
+        outline: none;
+      }
+
+      .paste-catcher::placeholder {
+        color: #cdbd83;
+      }
+
+      .drop-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .small-button {
+        min-height: 38px;
+        border-radius: 999px;
+        border: 1px solid rgba(212, 175, 55, 0.32);
+        padding: 0 13px;
+        color: var(--gold);
+        background: rgba(212, 175, 55, 0.08);
+        font-size: 12px;
+        font-weight: 900;
       }
 
       .preview {
@@ -1332,24 +1375,45 @@ APP_HTML = r"""
         const [manualPrice, setManualPrice] = useState(SYMBOLS.XAUEUR.base);
         const [loading, setLoading] = useState(false);
         const [report, setReport] = useState(null);
+        const [pasteStatus, setPasteStatus] = useState("点線エリアをクリックしてから Cmd+V / Ctrl+V で貼り付けできます。");
         const fileRef = useRef(null);
+        const pasteRef = useRef(null);
 
         useEffect(() => {
           setAnalysisTimeframe(selectedTimeframe);
         }, [selectedTimeframe]);
 
         useEffect(() => {
-          const handlePaste = (event) => {
-            const item = Array.from(event.clipboardData?.items || []).find((entry) => entry.type.startsWith("image/"));
-            if (!item) return;
-            const file = item.getAsFile();
-            if (file) {
-              loadFile(file, "クリップボード画像");
-            }
-          };
           window.addEventListener("paste", handlePaste);
           return () => window.removeEventListener("paste", handlePaste);
         }, []);
+
+        function focusPasteArea() {
+          pasteRef.current?.focus();
+          setPasteStatus("貼り付け待機中です。Safariではこの点線エリアを選択したまま Cmd+V で画像を表示できます。");
+        }
+
+        function getClipboardImageFile(clipboardData) {
+          const files = Array.from(clipboardData?.files || []);
+          const fileFromFiles = files.find((file) => file.type.startsWith("image/"));
+          if (fileFromFiles) return fileFromFiles;
+
+          const items = Array.from(clipboardData?.items || []);
+          const imageItem = items.find((item) => item.type.startsWith("image/"));
+          return imageItem?.getAsFile() || null;
+        }
+
+        function handlePaste(event) {
+          const file = getClipboardImageFile(event.clipboardData);
+          event.stopPropagation?.();
+          event.preventDefault();
+          if (!file) {
+            setPasteStatus("画像データが見つかりませんでした。Safariではスクリーンショットをコピー後、点線エリアをクリックしてから Cmd+V を押してください。");
+            return;
+          }
+          loadFile(file, "クリップボード画像");
+          setPasteStatus("貼り付けた画像を表示しました。銘柄と分析基準価格を確認してください。");
+        }
 
         function loadFile(file, fallbackName = "") {
           const name = file.name || fallbackName;
@@ -1358,6 +1422,7 @@ APP_HTML = r"""
           setAnalysisSymbol(detected);
           setManualPrice(SYMBOLS[detected].base);
           setReport(null);
+          setPasteStatus(`${name || "貼り付け画像"} を読み込みました。`);
 
           const reader = new FileReader();
           reader.onload = (event) => setPreview(event.target.result);
@@ -1389,7 +1454,8 @@ APP_HTML = r"""
                 <div
                   className={`drop-zone ${dragging ? "dragging" : ""}`}
                   tabIndex="0"
-                  onClick={() => fileRef.current?.click()}
+                  onClick={focusPasteArea}
+                  onPaste={handlePaste}
                   onDragOver={(event) => {
                     event.preventDefault();
                     setDragging(true);
@@ -1406,11 +1472,43 @@ APP_HTML = r"""
                     <img className="preview" src={preview} alt="アップロードされたチャートプレビュー" />
                   ) : (
                     <>
-                      <strong>画像を選択・ドラッグ&ドロップ・貼り付け</strong>
-                      <span className="muted">MT5またはTradingViewのスクリーンショットをクリック後に Ctrl+V / Cmd+V でも入力できます。</span>
+                      <strong>点線エリアに貼り付け・ドラッグ&ドロップ</strong>
+                      <span className="muted">Safariではこの点線エリアをクリックしてから Cmd+V でスクリーンショットを表示できます。</span>
                       <span className="tag">初期分析銘柄: XAUEUR</span>
                     </>
                   )}
+                  <textarea
+                    ref={pasteRef}
+                    className="paste-catcher"
+                    aria-label="Safari貼り付け入力欄"
+                    placeholder="ここを選択して Cmd+V / Ctrl+V"
+                    value=""
+                    onChange={() => {}}
+                    onFocus={() => setPasteStatus("貼り付け待機中です。コピー済みのチャート画像を Cmd+V / Ctrl+V で貼り付けてください。")}
+                    onPaste={handlePaste}
+                  />
+                  <div className="drop-actions">
+                    <button
+                      className="small-button"
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        focusPasteArea();
+                      }}
+                    >
+                      Safariで貼り付け待機
+                    </button>
+                    <button
+                      className="small-button"
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        fileRef.current?.click();
+                      }}
+                    >
+                      画像ファイルを選択
+                    </button>
+                  </div>
                   <input
                     ref={fileRef}
                     type="file"
@@ -1421,6 +1519,7 @@ APP_HTML = r"""
                     }}
                   />
                 </div>
+                <p className="mini" style={{ marginTop: 10 }}>{pasteStatus}</p>
                 {fileName && <p className="mini" style={{ marginTop: 10 }}>入力画像: {fileName}</p>}
                 <p className="notice" style={{ marginTop: 12 }}>
                   XAUEURはXAUUSDまたはGOLDへ自動変換しません。ファイル名検出ではXAUEURを最優先に判定し、貼り付け後も必ず銘柄を手動確認できます。
