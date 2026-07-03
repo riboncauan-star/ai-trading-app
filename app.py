@@ -494,6 +494,33 @@ APP_HTML = r"""
         color: #cdbd83;
       }
 
+      .spec-copy-area {
+        width: 100%;
+        min-height: 260px;
+        resize: vertical;
+        border: 1px solid rgba(212, 175, 55, 0.32);
+        border-radius: 18px;
+        padding: 14px;
+        color: var(--text);
+        background: rgba(0, 0, 0, 0.48);
+        line-height: 1.6;
+        outline: none;
+      }
+
+      .copy-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .copy-actions .primary-button,
+      .copy-actions .ghost-button {
+        width: auto;
+        min-width: 170px;
+        padding: 0 16px;
+      }
+
       .drop-actions {
         display: flex;
         flex-wrap: wrap;
@@ -896,6 +923,127 @@ APP_HTML = r"""
         { id: "vault", label: "保管庫", icon: "▣" },
         { id: "market", label: "マーケット", icon: "◎" },
       ];
+
+      const CLAUDE_SPEC_TEXT = `# AIマルチ分析 仕様書（Claude貼り付け用）
+
+## 目的
+FX、先物、暗号通貨をスマホ内で一画面分析できる、Streamlitホスト + React 18 UIのプレミアムトレーディングAIアプリ。
+UIは完全日本語、黒背景、ゴールドアクセント、モバイルファースト。
+
+## 技術構成
+- ホスト: Streamlit
+- UI: React 18
+- 埋め込み: streamlit.components.v1.html
+- チャート: TradingView公式iframe
+- スタイル: HTML内CSS
+- 状態管理: React useState / useEffect / useMemo
+- 将来接続: REST fetch / WebSocket / MT5 Bridge / Broker API
+
+## 画面構成
+1. ダッシュボード: メイン分析、TradingViewチャート、疑似ライブ価格、売買価格計算、AI画像分析
+2. 銘柄一覧: FX、先物、暗号通貨の全銘柄一覧
+3. サービス: AIシグナル、学習、ニュース、リスク管理、バックテスト、Claude貼り付け用仕様書コピー
+4. 保管庫: 分析履歴、ウォッチリスト、取引ノート
+5. マーケット: 市場概況、注目イベント
+
+## 対象銘柄
+- FX: USD/JPY, EUR/USD, GBP/USD
+- 先物: GOLD, XAUEUR, 原油 WTI, 日経225
+- 暗号通貨: BTC/USDT, ETH/USDT, SOL/USDT
+- XAUEURはXAUUSD/GOLDへ自動変換しない。ユーロ建て金として独立管理する。
+- XAUEUR基準価格は3500.00、表示通貨はユーロ記号。
+
+## 時間足と方向性
+- 月足: 長期投資 / UP
+- 週足: スイング投資 / UP
+- 日足: ポジショントレード / 様子見から買い / UP
+- 4時間足: 短期スイング / UP
+- 1時間足: デイトレード / DOWN
+- 15分足: スキャルピング / DOWN
+
+## TradingView
+- USD/JPY: FX:USDJPY
+- GOLD: OANDA:XAUUSD
+- XAUEUR: OANDA:XAUEUR
+- BTC/USDT: BINANCE:BTCUSDT
+- 銘柄・時間足変更時にiframe srcを動的更新。ダークテーマ。
+
+## ライブ価格シミュレーション
+- 約2〜3秒ごとに疑似更新
+- 銘柄別基準価格とボラティリティを使用
+- UPでは微小な上昇バイアス、DOWNでは微小な下降バイアス
+- ライブ価格の乱数は画面表示用であり、AI画像分析の判定には使わない
+
+## AI画像チャート分析入力
+- ファイル選択、ドラッグ&ドロップ、クリップボード貼り付けに対応
+- Safariでは点線エリアをクリックしてCmd+Vで貼り付け可能
+- 貼り付け後も銘柄選択と分析基準価格を必ず表示
+- ファイル名検出はXAUEURを最優先
+- 初期分析銘柄はXAUEUR
+
+## 判定再現性
+同じ画像、同じ銘柄、同じ基準価格、同じ時間足なら、時間が経っても同じBuy/Sell/Wait判定になる。
+判定シードは以下だけから決定論的に生成する。
+- 画像データHash
+- 銘柄
+- 小数桁で正規化した基準価格
+- 時間足
+現在時刻、Date、ライブ価格シミュレーションのMath.randomはAI画像分析の判定に使わない。
+
+## AI総合判断
+4つの分析を統合する。
+- テクニカル分析: 35%
+- インディケーター分析: 25%
+- ファンダメンタル分析: 30%
+- 市場心理分析: 10%
+出力はBuy（買い）、Sell（売り）、Wait（見送り）。
+
+## ADX相当トレンド強度
+方向性だけでなく勢いの強弱を判定に入れる。
+- ADX相当トレンド強度スコアを算出
+- 強度が低い場合はレンジ相場としてWait寄り
+- 強度が十分以上の場合のみBuy/Sellが成立しやすい
+- レポートにはトレンド強度、強度ラベル、TP可変倍率を表示
+
+## ヒステリシス
+Buy/Sellスコアが僅差の場合の判定入れ替わりを防ぐ。
+- Buy/Sellスコア差がヒステリシス幅を超えない場合はWait寄り
+- トレンド強度が低いほどヒステリシス幅を広げる
+- レポートにBuy/Sellスコア、スコア差、ヒステリシス幅、判定理由を表示
+
+## 利確幅の可変化
+TP1/TP2は固定倍率ではなく、ATR、勢いスコア、時間足係数、ADX相当トレンド強度で補正する。
+- 強いトレンド: TP幅を1.5〜2.0倍程度に拡大
+- 十分なトレンド: 標準〜やや拡大
+- 弱いトレンド: TP幅を縮小
+- 低い/レンジ: Wait寄り、レンジ内利確を優先
+
+## AI分析レポート表示
+- 分析対象銘柄
+- 分析対象時間足
+- AI総合判断
+- 信頼度
+- 推奨戦略
+- ADX相当トレンド強度
+- Buy/Sellスコア
+- 判定固定キー
+- 画像Hash
+- テクニカル分析
+- インディケーター総合評価
+- RSI / MACD / 移動平均線 / ADX相当 / ATR / ボリンジャーバンド
+- 勢い分析、推定ATR、伸長係数、TP可変倍率
+- ファンダメンタル分析
+- 市場心理分析
+- エントリーゾーン
+- 利確目標1
+- 利確目標2
+- 損切り価格
+- リスクリワード比
+- 無効化条件
+- 注意事項
+
+## 注意事項
+この分析は投資判断の補助情報です。実際の取引では資金管理を徹底し、最終判断はご自身で行ってください。`;
 
       const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -1848,6 +1996,7 @@ APP_HTML = r"""
               <h1>サービス</h1>
               <p className="muted">AIツール、投資学習、ニュース、リスク管理、バックテストの入口です。</p>
             </div>
+            <ClaudeSpecCopyPanel />
             <div className="grid three section">
               {SERVICES.map((service) => (
                 <button key={service.id} type="button" className="card service-card" onClick={() => setActiveService(service)}>
@@ -1861,6 +2010,73 @@ APP_HTML = r"""
               <ServiceModal service={activeService} onClose={() => setActiveService(null)} />
             )}
           </div>
+        );
+      }
+
+      function ClaudeSpecCopyPanel() {
+        const specRef = useRef(null);
+        const [copyStatus, setCopyStatus] = useState("Claudeへ貼り付ける仕様書をワンタップでコピーできます。");
+
+        async function copySpecToClipboard() {
+          let copied = false;
+          if (navigator.clipboard?.writeText) {
+            try {
+              await navigator.clipboard.writeText(CLAUDE_SPEC_TEXT);
+              copied = true;
+            } catch (error) {
+              copied = false;
+            }
+          }
+
+          if (!copied && specRef.current) {
+            specRef.current.focus();
+            specRef.current.select();
+            try {
+              copied = document.execCommand("copy");
+            } catch (error) {
+              copied = false;
+            }
+          }
+
+          setCopyStatus(
+            copied
+              ? "仕様書をコピーしました。Claudeの入力欄に貼り付けてください。"
+              : "ブラウザにコピーをブロックされました。下の仕様書欄を全選択して手動コピーしてください。"
+          );
+        }
+
+        function selectSpecText() {
+          specRef.current?.focus();
+          specRef.current?.select();
+          setCopyStatus("仕様書を全選択しました。コピーしてClaudeへ貼り付けてください。");
+        }
+
+        return (
+          <section className="section card gold">
+            <div className="section-title" style={{ marginTop: 0 }}>
+              <h2>Claude貼り付け用仕様書</h2>
+              <span className="tag">コピー対応</span>
+            </div>
+            <p className="muted">
+              Claudeにアプリ仕様を共有したい場合は、下のボタンで仕様書をコピーして、そのままClaudeの入力欄へ貼り付けてください。
+            </p>
+            <div className="copy-actions">
+              <button className="primary-button" type="button" onClick={copySpecToClipboard}>
+                仕様書をコピー
+              </button>
+              <button className="ghost-button" type="button" onClick={selectSpecText}>
+                全選択して手動コピー
+              </button>
+            </div>
+            <p className="mini" style={{ marginTop: 10 }}>{copyStatus}</p>
+            <textarea
+              ref={specRef}
+              className="spec-copy-area"
+              readOnly
+              value={CLAUDE_SPEC_TEXT}
+              aria-label="Claude貼り付け用仕様書"
+            />
+          </section>
         );
       }
 
