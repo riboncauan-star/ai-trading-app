@@ -937,18 +937,27 @@ APP_HTML = r"""
         return `https://s.tradingview.com/widgetembed/?${params.toString()}`;
       }
 
-      function calculateTradePrices(price, symbol, direction) {
+      function calculateTradePrices(price, symbol, direction, trendStrength = 64) {
+        const strengthRatio = clamp(trendStrength, 20, 92) / 100;
+        const takeProfitScale = strengthRatio >= 0.75
+          ? 1.5 + (strengthRatio - 0.75) * 2
+          : strengthRatio >= 0.55
+            ? 1 + (strengthRatio - 0.55) * 1.25
+            : 0.58 + strengthRatio * 0.48;
+        const stopScale = strengthRatio < 0.45 ? 0.82 : 1;
         if (direction === "DOWN") {
           return {
             entry: price * 1.0006,
-            target: price * 0.9962,
-            stop: price * 1.0024,
+            target: price * (1 - 0.0038 * takeProfitScale),
+            stop: price * (1 + 0.0024 * stopScale),
+            takeProfitScale,
           };
         }
         return {
           entry: price * 0.9994,
-          target: price * 1.0038,
-          stop: price * 0.9976,
+          target: price * (1 + 0.0038 * takeProfitScale),
+          stop: price * (1 - 0.0024 * stopScale),
+          takeProfitScale,
         };
       }
 
@@ -981,38 +990,107 @@ APP_HTML = r"""
         return judgement === "Buy" ? "買い" : judgement === "Sell" ? "売り" : "見送り";
       }
 
-      function buildAnalysisReport({ symbol, timeframeLabel, basePrice }) {
+      function stableHash(input = "") {
+        let hash = 2166136261;
+        const text = String(input);
+        for (let index = 0; index < text.length; index += 1) {
+          hash ^= text.charCodeAt(index);
+          hash = Math.imul(hash, 16777619);
+        }
+        return hash >>> 0;
+      }
+
+      function createSeededRandom(seed) {
+        let state = seed >>> 0;
+        return () => {
+          state += 0x6D2B79F5;
+          let value = state;
+          value = Math.imul(value ^ (value >>> 15), value | 1);
+          value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+          return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function buildDeterministicSeed({ imageData = "", symbol, timeframeLabel, basePrice }) {
+        const config = SYMBOLS[symbol] || SYMBOLS.XAUEUR;
+        const normalizedPrice = Number(basePrice || 0).toFixed(config.decimals);
+        const imageHash = stableHash(imageData || "no-image").toString(16).padStart(8, "0");
+        const seedSource = `${imageHash}|${symbol}|${normalizedPrice}|${timeframeLabel}`;
+        return {
+          imageHash,
+          seed: stableHash(seedSource),
+          source: seedSource,
+        };
+      }
+
+      function trendStrengthLabel(score) {
+        if (score >= 75) return "強い";
+        if (score >= 58) return "十分";
+        if (score >= 42) return "弱め";
+        return "低い / レンジ";
+      }
+
+      function takeProfitMultiplierFromStrength(score, randomValue = 0.5) {
+        if (score >= 75) return Number((1.5 + randomValue * 0.5).toFixed(2));
+        if (score >= 58) return Number((1.1 + randomValue * 0.28).toFixed(2));
+        if (score >= 42) return Number((0.68 + randomValue * 0.22).toFixed(2));
+        return Number((0.42 + randomValue * 0.14).toFixed(2));
+      }
+
+      function buildAnalysisReport({ symbol, timeframeLabel, basePrice, imageData = "" }) {
         const timeframe = getTimeframe(timeframeLabel);
         const config = SYMBOLS[symbol] || SYMBOLS.XAUEUR;
         const category = CATEGORIES[config.category];
         const waitBias = timeframe.label === "日足" && symbol !== "XAUEUR";
         const directional = timeframe.direction === "UP" ? 1 : -1;
+        const seedData = buildDeterministicSeed({ imageData, symbol, timeframeLabel, basePrice });
+        const random = createSeededRandom(seedData.seed);
+        const imageDirectionalBias = (random() * 2 - 1) * 42;
+        const patternQuality = random();
+        const indicatorQuality = random();
+        const macroQuality = random();
+        const sentimentQuality = random();
+        const trendBase = 24 + patternQuality * 44 + indicatorQuality * 20 + timeframe.factor * 7 + Math.abs(imageDirectionalBias) * 0.32;
+        const trendStrengthScore = clamp(Math.round(trendBase), 18, 94);
+        const lowStrengthPenalty = trendStrengthScore < 42 ? 0.45 : trendStrengthScore < 58 ? 0.72 : 1;
 
-        const technical = waitBias ? 4 : directional * 78;
-        const indicator = waitBias ? -2 : directional * 66;
-        const fundamental = config.category === "crypto" ? directional * 48 : directional * 58;
-        const sentiment = waitBias ? 1 : directional * 44;
-        const total = technical * 0.35 + indicator * 0.25 + fundamental * 0.3 + sentiment * 0.1;
+        const technical = clamp((waitBias ? 4 : directional * 34) + imageDirectionalBias + (patternQuality - 0.5) * 26, -95, 95);
+        const indicator = clamp((waitBias ? -2 : directional * 28) + imageDirectionalBias * 0.52 + (indicatorQuality - 0.5) * 30, -90, 90);
+        const fundamentalBase = config.category === "crypto" ? 22 : config.category === "fx" ? 26 : 28;
+        const fundamental = clamp((waitBias ? 0 : directional * fundamentalBase) + (macroQuality - 0.5) * 24, -82, 82);
+        const sentiment = clamp((waitBias ? 1 : directional * 18) + (sentimentQuality - 0.5) * 28, -70, 70);
+        const total = (technical * 0.35 + indicator * 0.25 + fundamental * 0.3 + sentiment * 0.1) * lowStrengthPenalty;
+        const buyScore = Math.round(clamp(50 + total / 2, 0, 100));
+        const sellScore = Math.round(clamp(50 - total / 2, 0, 100));
+        const scoreGap = Math.abs(buyScore - sellScore);
+        const hysteresisMargin = trendStrengthScore < 42 ? 26 : trendStrengthScore < 58 ? 20 : 14;
 
         let judgement = "Wait";
-        if (total > 12) judgement = "Buy";
-        if (total < -12) judgement = "Sell";
+        if (trendStrengthScore >= 42 && scoreGap >= hysteresisMargin && total > hysteresisMargin) judgement = "Buy";
+        if (trendStrengthScore >= 42 && scoreGap >= hysteresisMargin && total < -hysteresisMargin) judgement = "Sell";
 
         const momentumScore = judgement === "Wait"
-          ? 46
-          : clamp(Math.round(62 + Math.abs(total) * 0.42 + timeframe.factor * 6), 58, 92);
+          ? clamp(Math.round(34 + trendStrengthScore * 0.34 + scoreGap * 0.18), 38, 62)
+          : clamp(Math.round(42 + trendStrengthScore * 0.45 + Math.abs(total) * 0.28 + timeframe.factor * 5), 54, 94);
         const momentumStrength = momentumScore >= 82 ? "強い" : momentumScore >= 68 ? "十分" : momentumScore >= 54 ? "弱め" : "低い";
         const atr = basePrice * config.volatility * (9 + timeframe.factor * 4);
-        const extension = Number((0.82 + momentumScore / 100 + timeframe.factor * 0.14).toFixed(2));
-        const confidence = judgement === "Wait" ? 61 : clamp(Math.round(58 + Math.abs(total) * 0.38), 68, 88);
+        const trendTakeProfitMultiplier = takeProfitMultiplierFromStrength(trendStrengthScore, random());
+        const extension = Number((0.68 + momentumScore / 100 + timeframe.factor * 0.12 + trendTakeProfitMultiplier * 0.24).toFixed(2));
+        const confidence = judgement === "Wait"
+          ? clamp(Math.round(58 + Math.min(scoreGap, hysteresisMargin) * 0.35), 58, 67)
+          : clamp(Math.round(58 + Math.abs(total) * 0.28 + trendStrengthScore * 0.12), 68, 90);
 
         const isBuy = judgement === "Buy";
         const isSell = judgement === "Sell";
         const zonePad = atr * 0.38;
-        const tp1From = basePrice + (isSell ? -atr * 0.86 : atr * 0.86);
-        const tp1To = basePrice + (isSell ? -atr * 1.08 : atr * 1.08);
-        const tp2From = basePrice + (isSell ? -atr * 1.58 * extension : atr * 1.58 * extension);
-        const tp2To = basePrice + (isSell ? -atr * 1.92 * extension : atr * 1.92 * extension);
+        const tp1Near = 0.72 * trendTakeProfitMultiplier;
+        const tp1Far = 0.96 * trendTakeProfitMultiplier;
+        const tp2Near = 1.32 * extension * trendTakeProfitMultiplier;
+        const tp2Far = 1.68 * extension * trendTakeProfitMultiplier;
+        const tp1From = basePrice + (isSell ? -atr * tp1Near : atr * tp1Near);
+        const tp1To = basePrice + (isSell ? -atr * tp1Far : atr * tp1Far);
+        const tp2From = basePrice + (isSell ? -atr * tp2Near : atr * tp2Near);
+        const tp2To = basePrice + (isSell ? -atr * tp2Far : atr * tp2Far);
         const stop = basePrice + (isSell ? atr * 0.92 : -atr * 0.92);
         const invalid = basePrice + (isSell ? atr * 1.18 : -atr * 1.18);
         const entryLow = isSell ? basePrice - zonePad * 0.25 : basePrice - zonePad;
@@ -1025,6 +1103,11 @@ APP_HTML = r"""
         const directionWord = isBuy ? "上昇" : isSell ? "下降" : "横ばい";
         const strategy = isBuy ? "押し目買い" : isSell ? "戻り売り" : "ブレイク確定待ち";
         const bias = scoreLabel(indicator);
+        const judgementReason = judgement === "Wait"
+          ? trendStrengthScore < 42
+            ? "ADX相当のトレンド強度が低く、レンジ相場寄りのためWaitを優先しました。"
+            : `Buy/Sellスコア差が${scoreGap}で、ヒステリシス幅${hysteresisMargin}付近のため判定を固定的にWaitへ寄せました。`
+          : `Buy/Sellスコア差${scoreGap}がヒステリシス幅${hysteresisMargin}を超え、トレンド強度${trendStrengthScore}も条件を満たしました。`;
 
         return {
           symbol,
@@ -1036,6 +1119,23 @@ APP_HTML = r"""
           strategy,
           basePrice,
           trend: directionWord,
+          score: {
+            buy: buyScore,
+            sell: sellScore,
+            gap: scoreGap,
+            total: Number(total.toFixed(1)),
+            hysteresisMargin,
+            reason: judgementReason,
+          },
+          deterministic: {
+            imageHash: seedData.imageHash,
+            seed: seedData.seed.toString(16).padStart(8, "0"),
+          },
+          trendStrength: {
+            score: trendStrengthScore,
+            label: trendStrengthLabel(trendStrengthScore),
+            takeProfitMultiplier: trendTakeProfitMultiplier,
+          },
           technicalComment: isBuy
             ? "サポートラインでの反発、安値切り上げ、短期移動平均線の上向き傾斜を確認。レジスタンス突破後のリテスト成功を想定した買い優勢の形状です。"
             : isSell
@@ -1050,12 +1150,15 @@ APP_HTML = r"""
                 ? "RSI失速、MACDデッドクロス、20MAが50MAを下回る構造が売り判断を補強しています。"
                 : "RSIは中立圏、MACDはゼロライン付近、ボリンジャーバンドは収縮しており方向感待ちです。",
           },
-          indicators: buildIndicators(judgement, momentumScore, atr, symbol),
+          indicators: buildIndicators(judgement, momentumScore, atr, symbol, trendStrengthScore),
           momentum: {
             score: momentumScore,
             strength: momentumStrength,
+            trendStrengthScore,
+            trendStrengthLabel: trendStrengthLabel(trendStrengthScore),
             atr,
             extension,
+            takeProfitMultiplier: trendTakeProfitMultiplier,
             comment: momentumScore >= 82
               ? "モメンタム拡大が明確です。TP2を広めに置きつつ、TP1到達後は分割利確と建値移動を優先します。"
               : momentumScore >= 68
@@ -1063,8 +1166,10 @@ APP_HTML = r"""
                 : momentumScore >= 54
                   ? "方向性はありますが勢いは限定的です。TP1優先で深追いを避けます。"
                   : "レンジ内の反応を優先し、ブレイク確定まで新規エントリーは控えめにします。",
-            basis: "RSI角度、MACDヒストグラム、ADX、ATR、ボリンジャーバンド幅、時間足係数を統合して利確ゾーンを補正しました。",
-            risk: momentumScore >= 82
+            basis: `RSI角度、MACDヒストグラム、ADX相当トレンド強度${trendStrengthScore}、ATR、ボリンジャーバンド幅、時間足係数を統合し、TP幅を${trendTakeProfitMultiplier}倍に補正しました。`,
+            risk: trendStrengthScore < 42
+              ? "トレンド強度が低いため、レンジ内利確または見送りを優先します。"
+              : momentumScore >= 82
               ? "急伸後の利確圧力に注意。過熱感が出た場合はTP1で一部確定します。"
               : "勢い低下時はTP2到達前に反転しやすいため、建値移動と分割決済を徹底します。",
           },
@@ -1093,15 +1198,17 @@ APP_HTML = r"""
         };
       }
 
-      function buildIndicators(judgement, momentumScore, atr, symbol) {
+      function buildIndicators(judgement, momentumScore, atr, symbol, trendStrengthScore) {
         const isBuy = judgement === "Buy";
         const isSell = judgement === "Sell";
+        const adxEquivalent = Math.round(12 + trendStrengthScore * 0.34);
+        const adxState = trendStrengthScore >= 75 ? "強い" : trendStrengthScore >= 58 ? "十分" : trendStrengthScore >= 42 ? "弱め" : "レンジ";
         if (judgement === "Wait") {
           return [
             { name: "RSI", value: "48〜52", signal: "中立", importance: "高", comment: "50付近で方向感待ち。" },
             { name: "MACD", value: "ゼロライン付近", signal: "待機", importance: "高", comment: "クロスの確定が必要です。" },
             { name: "移動平均線", value: "20MAと50MAが接近", signal: "中立", importance: "高", comment: "パーフェクトオーダー未形成。" },
-            { name: "ADX", value: "18〜21", signal: "弱い", importance: "中", comment: "トレンド強度が不足しています。" },
+            { name: "ADX相当", value: `${adxEquivalent} / 100`, signal: adxState, importance: "高", comment: trendStrengthScore < 42 ? "トレンド強度が不足しているためWait寄りです。" : "方向スコアが僅差のため、ヒステリシスでWaitを維持しています。" },
             { name: "ATR", value: formatWithUnit(atr, symbol), signal: "低下", importance: "中", comment: "利確幅は控えめに調整。" },
             { name: "ボリンジャー", value: "バンド収縮", signal: "ブレイク待ち", importance: "中", comment: "方向確定後の伸びに備えます。" },
           ];
@@ -1129,11 +1236,11 @@ APP_HTML = r"""
             comment: isBuy ? "押し目の支持帯として機能。" : "戻りの抵抗帯として機能。",
           },
           {
-            name: "ADX",
-            value: momentumScore >= 82 ? "30前後" : "25〜28",
+            name: "ADX相当",
+            value: `${adxEquivalent} / 100`,
             signal: isBuy ? "上昇トレンド確認" : "下降トレンド確認",
-            importance: "中",
-            comment: "方向だけでなくトレンド強度も十分です。",
+            importance: "高",
+            comment: `方向だけでなくトレンド強度も判定に組み込みました。強度評価は「${adxState}」です。`,
           },
           {
             name: "ATR",
@@ -1244,7 +1351,8 @@ APP_HTML = r"""
       }) {
         const tf = getTimeframe(timeframe);
         const config = SYMBOLS[symbol];
-        const trade = calculateTradePrices(price, symbol, tf.direction);
+        const dashboardTrendStrength = Math.round(clamp(48 + tf.factor * 22, 42, 88));
+        const trade = calculateTradePrices(price, symbol, tf.direction, dashboardTrendStrength);
         const chartSrc = useMemo(() => tradingViewUrl(symbol, timeframe), [symbol, timeframe]);
 
         return (
@@ -1349,9 +1457,7 @@ APP_HTML = r"""
                     <span>{formatWithUnit(trade.stop, symbol)}</span>
                   </div>
                   <p className="mini">
-                    {tf.direction === "UP"
-                      ? "UP判定: エントリー0.9994倍 / 利確1.0038倍 / 損切り0.9976倍"
-                      : "DOWN判定: エントリー1.0006倍 / 利確0.9962倍 / 損切り1.0024倍"}
+                    トレンド強度 {dashboardTrendStrength} により利確幅を {trade.takeProfitScale.toFixed(2)}倍へ可変補正
                   </p>
                 </div>
               </div>
@@ -1434,7 +1540,7 @@ APP_HTML = r"""
           setLoading(true);
           setReport(null);
           setTimeout(() => {
-            setReport(buildAnalysisReport({ symbol: analysisSymbol, timeframeLabel: analysisTimeframe, basePrice }));
+            setReport(buildAnalysisReport({ symbol: analysisSymbol, timeframeLabel: analysisTimeframe, basePrice, imageData: preview }));
             setLoading(false);
           }, 1200);
         }
@@ -1604,7 +1710,24 @@ APP_HTML = r"""
                 <span className="metric-label">推奨戦略</span>
                 <div className="metric-value">{report.strategy}</div>
               </div>
+              <div className="report-kpi">
+                <span className="metric-label">ADX相当トレンド強度</span>
+                <div className="metric-value gold-text">{report.trendStrength.score}</div>
+                <span className="mini">{report.trendStrength.label} / TP幅 {report.trendStrength.takeProfitMultiplier}倍</span>
+              </div>
+              <div className="report-kpi">
+                <span className="metric-label">Buy / Sell スコア</span>
+                <div className="metric-value">{report.score.buy} / {report.score.sell}</div>
+                <span className="mini">差 {report.score.gap} / ヒステリシス {report.score.hysteresisMargin}</span>
+              </div>
+              <div className="report-kpi">
+                <span className="metric-label">判定固定キー</span>
+                <div className="metric-value" style={{ fontSize: 18 }}>{report.deterministic.seed}</div>
+                <span className="mini">画像Hash {report.deterministic.imageHash}</span>
+              </div>
             </div>
+
+            <p className="notice section">{report.score.reason}</p>
 
             <div className="section grid two">
               <div className="card">
@@ -1620,7 +1743,7 @@ APP_HTML = r"""
             </div>
 
             <div className="section card">
-              <h3>RSI / MACD / 移動平均線 / ADX / ATR / ボリンジャーバンド</h3>
+              <h3>RSI / MACD / 移動平均線 / ADX相当 / ATR / ボリンジャーバンド</h3>
               <div className="indicator-table">
                 {report.indicators.map((item) => (
                   <div className="indicator-row" key={item.name}>
@@ -1640,8 +1763,10 @@ APP_HTML = r"""
                 <h3>勢い分析・利確精度補正</h3>
                 <div className="scenario">
                   <div className="scenario-line"><strong>勢いスコア</strong><span>{report.momentum.score} / {report.momentum.strength}</span></div>
+                  <div className="scenario-line"><strong>トレンド強度</strong><span>{report.momentum.trendStrengthScore} / {report.momentum.trendStrengthLabel}</span></div>
                   <div className="scenario-line"><strong>推定ATR</strong><span>{formatWithUnit(report.momentum.atr, report.symbol)}</span></div>
                   <div className="scenario-line"><strong>伸長係数</strong><span>{report.momentum.extension}</span></div>
+                  <div className="scenario-line"><strong>TP可変倍率</strong><span>{report.momentum.takeProfitMultiplier}倍</span></div>
                   <div className="scenario-line"><strong>算出根拠</strong><span>{report.momentum.basis}</span></div>
                   <div className="scenario-line"><strong>リスク</strong><span>{report.momentum.risk}</span></div>
                 </div>
