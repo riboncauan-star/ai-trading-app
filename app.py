@@ -16,8 +16,11 @@ st.set_page_config(
 
 CONFIG = {
     "marketDataProxyUrl": os.getenv("MARKET_DATA_PROXY_URL", ""),
+    "marketDataProxyPath": os.getenv("MARKET_DATA_PROXY_PATH", "/ohlcv"),
     "brokerApiBaseUrl": os.getenv("BROKER_API_BASE_URL", ""),
+    "brokerApiPath": os.getenv("BROKER_API_OHLCV_PATH", "/ohlcv"),
     "mt5BridgeUrl": os.getenv("MT5_BRIDGE_URL", ""),
+    "mt5BridgePath": os.getenv("MT5_BRIDGE_OHLCV_PATH", "/ohlcv"),
     "economicCalendarUrl": os.getenv("ECONOMIC_CALENDAR_URL", ""),
 }
 

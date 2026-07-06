@@ -295,7 +295,9 @@
 - 判定シード: 画像Hash + 銘柄 + 正規化基準価格 + 時間足
 - 実データ未取得またはバックテスト未検証時は信頼度を表示しない
 - 経済指標接近時は Wait 固定
-- エントリー表示には必ず損切り価格と無効化条件を併記`;
+- エントリー表示には必ず損切り価格と無効化条件を併記
+- 接続設定: MARKET_DATA_PROXY_URL / BROKER_API_BASE_URL / MT5_BRIDGE_URL
+- APIキーはReactへ渡さず、Broker APIプロキシまたはMT5 Bridge側の環境変数で管理`;
 
     function clamp(value, min, max) {
       return Math.min(max, Math.max(min, value));
@@ -333,6 +335,13 @@
       })}`;
     }
 
+    function formatDateTime(value) {
+      if (value === null || value === undefined || value === "") return "-";
+      const timestamp = Number.isFinite(Number(value)) ? Number(value) : Date.parse(value);
+      if (!Number.isFinite(timestamp)) return "-";
+      return new Date(timestamp).toLocaleString("ja-JP");
+    }
+
     function normalizePrice(value, symbol) {
       return numberOr(value, symbol.base).toFixed(symbol.decimals);
     }
@@ -368,12 +377,42 @@
       return match ? match.id : "XAUEUR";
     }
 
+    function firstDefined(row, names) {
+      for (let i = 0; i < names.length; i += 1) {
+        if (row && Object.prototype.hasOwnProperty.call(row, names[i]) && row[names[i]] !== null && row[names[i]] !== undefined) {
+          return row[names[i]];
+        }
+      }
+      return undefined;
+    }
+
+    function parseTimestamp(value, fallback) {
+      if (value === null || value === undefined || value === "") return fallback;
+      if (Number.isFinite(Number(value))) {
+        const numeric = Number(value);
+        return numeric > 100000000000 ? numeric : numeric * 1000;
+      }
+      const parsed = Date.parse(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    }
+
+    function findCandleRows(payload, depth) {
+      if (!payload || depth > 4) return [];
+      if (Array.isArray(payload)) return payload;
+      const keys = ["candles", "data", "result", "results", "rates", "bars", "ohlcv", "prices", "quotes", "history"];
+      for (let i = 0; i < keys.length; i += 1) {
+        const rows = findCandleRows(payload[keys[i]], depth + 1);
+        if (rows.length) return rows;
+      }
+      return [];
+    }
+
     function mapConfiguredCandles(payload) {
-      const rows = Array.isArray(payload) ? payload : Array.isArray(payload.candles) ? payload.candles : Array.isArray(payload.data) ? payload.data : [];
-      return rows.map((row) => {
+      const rows = findCandleRows(payload, 0);
+      const mapped = rows.map((row, index) => {
         if (Array.isArray(row)) {
           return {
-            time: numberOr(row[0], Date.now()),
+            time: parseTimestamp(row[0], index),
             open: numberOr(row[1], NaN),
             high: numberOr(row[2], NaN),
             low: numberOr(row[3], NaN),
@@ -381,15 +420,71 @@
             volume: numberOr(row[5], 0),
           };
         }
+        const timeValue = firstDefined(row, ["time", "timestamp", "datetime", "date", "t"]);
         return {
-          time: numberOr(row.time || row.timestamp || row.t, Date.now()),
-          open: numberOr(row.open || row.o, NaN),
-          high: numberOr(row.high || row.h, NaN),
-          low: numberOr(row.low || row.l, NaN),
-          close: numberOr(row.close || row.c, NaN),
-          volume: numberOr(row.volume || row.v, 0),
+          time: parseTimestamp(timeValue, index),
+          open: numberOr(firstDefined(row, ["open", "o", "Open", "bidOpen", "askOpen"]), NaN),
+          high: numberOr(firstDefined(row, ["high", "h", "High", "bidHigh", "askHigh"]), NaN),
+          low: numberOr(firstDefined(row, ["low", "l", "Low", "bidLow", "askLow"]), NaN),
+          close: numberOr(firstDefined(row, ["close", "c", "Close", "bidClose", "askClose", "last"]), NaN),
+          volume: numberOr(firstDefined(row, ["volume", "tick_volume", "real_volume", "v", "Volume"]), 0),
         };
       }).filter((row) => [row.open, row.high, row.low, row.close].every(Number.isFinite));
+      const deduped = [];
+      const seen = {};
+      mapped.sort((a, b) => a.time - b.time).forEach((row) => {
+        const key = String(row.time);
+        if (!seen[key]) {
+          deduped.push(row);
+          seen[key] = true;
+        } else {
+          deduped[deduped.length - 1] = row;
+        }
+      });
+      return deduped;
+    }
+
+    function configuredSources() {
+      return [
+        { name: "Market Data Proxy", baseUrl: APP_CONFIG.marketDataProxyUrl, path: APP_CONFIG.marketDataProxyPath || "/ohlcv" },
+        { name: "Broker API", baseUrl: APP_CONFIG.brokerApiBaseUrl, path: APP_CONFIG.brokerApiPath || "/ohlcv" },
+        { name: "MT5 Bridge", baseUrl: APP_CONFIG.mt5BridgeUrl, path: APP_CONFIG.mt5BridgePath || "/ohlcv" },
+      ];
+    }
+
+    function safeEndpointLabel(urlText) {
+      try {
+        const url = new URL(urlText, window.location.origin);
+        return `${url.origin}${url.pathname}`;
+      } catch (error) {
+        return String(urlText || "");
+      }
+    }
+
+    function buildOhlcvUrl(source, symbol, timeframe, limit) {
+      const base = String(source.baseUrl || "").replace(/\/$/, "");
+      const path = String(source.path || "/ohlcv");
+      const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+      const url = new URL(`${base}${normalizedPath}`, window.location.origin);
+      url.searchParams.set("symbol", symbol.id);
+      url.searchParams.set("ticker", symbol.id);
+      url.searchParams.set("timeframe", timeframe.id);
+      url.searchParams.set("tf", timeframe.id);
+      url.searchParams.set("interval", timeframe.interval);
+      url.searchParams.set("limit", String(limit));
+      return url.toString();
+    }
+
+    function buildAttempt(source, status, message, extra) {
+      return Object.assign({
+        name: source.name,
+        status,
+        message,
+        endpoint: source.baseUrl ? safeEndpointLabel(buildOhlcvUrl(source, { id: "SYMBOL" }, { id: "TF", interval: "INTERVAL" }, 0)) : "-",
+        records: 0,
+        lastCandleAt: null,
+        durationMs: 0,
+      }, extra || {});
     }
 
     function fetchWithTimeout(url, options) {
@@ -400,21 +495,62 @@
     }
 
     async function fetchConfiguredSource(symbol, timeframe, limit) {
-      const bases = [APP_CONFIG.marketDataProxyUrl, APP_CONFIG.brokerApiBaseUrl, APP_CONFIG.mt5BridgeUrl].filter(Boolean);
-      for (const base of bases) {
-        const endpoint = `${base.replace(/\/$/, "")}/ohlcv?symbol=${encodeURIComponent(symbol.id)}&timeframe=${encodeURIComponent(timeframe.id)}&limit=${limit}`;
+      const attempts = [];
+      const sources = configuredSources();
+      for (let i = 0; i < sources.length; i += 1) {
+        const source = sources[i];
+        if (!source.baseUrl) {
+          attempts.push(buildAttempt(source, "skipped", "環境変数が未設定です。"));
+          continue;
+        }
+        const endpoint = buildOhlcvUrl(source, symbol, timeframe, limit);
+        const startedAt = Date.now();
         try {
-          const response = await fetchWithTimeout(endpoint);
-          if (!response.ok) continue;
-          const candles = mapConfiguredCandles(await response.json());
-          if (candles.length >= 60) {
-            return { candles, real: true, source: base.includes("mt5") ? "MT5 Bridge" : "設定済みブローカーAPI", detail: endpoint };
+          const response = await fetchWithTimeout(endpoint, { headers: { Accept: "application/json" } });
+          const durationMs = Date.now() - startedAt;
+          if (!response.ok) {
+            attempts.push(buildAttempt(source, "failed", `HTTP ${response.status}`, { endpoint: safeEndpointLabel(endpoint), durationMs }));
+            continue;
           }
+          const payload = await response.json();
+          const candles = mapConfiguredCandles(payload);
+          if (candles.length >= 60) {
+            const lastCandleAt = candles[candles.length - 1].time;
+            attempts.push(buildAttempt(source, "success", `${candles.length}本のOHLCVを取得しました。`, {
+              endpoint: safeEndpointLabel(endpoint),
+              records: candles.length,
+              lastCandleAt,
+              durationMs,
+            }));
+            return {
+              result: {
+                candles,
+                real: true,
+                source: source.name,
+                detail: safeEndpointLabel(endpoint),
+                lastUpdatedAt: new Date().toISOString(),
+                lastCandleAt,
+                requestedSymbol: symbol.id,
+                requestedTimeframe: timeframe.id,
+                attempts: attempts.slice(),
+              },
+              attempts,
+            };
+          }
+          attempts.push(buildAttempt(source, "failed", `有効なOHLCVが${candles.length}本のみです。60本以上が必要です。`, {
+            endpoint: safeEndpointLabel(endpoint),
+            records: candles.length,
+            durationMs,
+          }));
         } catch (error) {
+          attempts.push(buildAttempt(source, "failed", error.message || "取得に失敗しました。", {
+            endpoint: safeEndpointLabel(endpoint),
+            durationMs: Date.now() - startedAt,
+          }));
           console.warn("configured OHLCV failed", error);
         }
       }
-      return null;
+      return { result: null, attempts };
     }
 
     async function fetchBinanceSource(symbol, timeframe, limit) {
@@ -431,7 +567,16 @@
         close: Number(row[4]),
         volume: Number(row[5]),
       })).filter((row) => [row.open, row.high, row.low, row.close].every(Number.isFinite));
-      return { candles, real: candles.length >= 60, source: "Binance Spot Klines", detail: url };
+      return {
+        candles,
+        real: candles.length >= 60,
+        source: "Binance Spot Klines",
+        detail: safeEndpointLabel(url),
+        lastUpdatedAt: new Date().toISOString(),
+        lastCandleAt: candles.length ? candles[candles.length - 1].time : null,
+        requestedSymbol: symbol.id,
+        requestedTimeframe: timeframe.id,
+      };
     }
 
     async function fetchYahooSource(symbol, timeframe) {
@@ -454,7 +599,16 @@
         close: numberOr(quote.close[index], NaN),
         volume: numberOr(quote.volume[index], 0),
       })).filter((row) => [row.open, row.high, row.low, row.close].every(Number.isFinite));
-      return { candles, real: candles.length >= 60, source: "Yahoo Finance Chart API", detail: symbol.yahoo };
+      return {
+        candles,
+        real: candles.length >= 60,
+        source: "Yahoo Finance Chart API",
+        detail: symbol.yahoo,
+        lastUpdatedAt: new Date().toISOString(),
+        lastCandleAt: candles.length ? candles[candles.length - 1].time : null,
+        requestedSymbol: symbol.id,
+        requestedTimeframe: timeframe.id,
+      };
     }
 
     function generateDemoCandles(symbol, timeframe, limit) {
@@ -474,21 +628,55 @@
         candles.push({ time: start + frameMs * i, open, high, low, close, volume: Math.round(1000 + rng() * 5000) });
         price = close;
       }
-      return { candles, real: false, source: "決定論的デモOHLCV", detail: "公開/設定APIに接続できない場合のUI検証用データ" };
+      return {
+        candles,
+        real: false,
+        source: "決定論的デモOHLCV",
+        detail: "公開/設定APIに接続できない場合のUI検証用データ",
+        lastUpdatedAt: new Date().toISOString(),
+        lastCandleAt: candles.length ? candles[candles.length - 1].time : null,
+        requestedSymbol: symbol.id,
+        requestedTimeframe: timeframe.id,
+        attempts: [],
+      };
     }
 
     async function fetchOHLCV(symbol, timeframe, limit = 320) {
       const configured = await fetchConfiguredSource(symbol, timeframe, limit);
-      if (configured) return configured;
+      const attempts = configured.attempts || [];
+      if (configured.result) return configured.result;
       try {
         const result = symbol.binance
           ? await fetchBinanceSource(symbol, timeframe, limit)
           : await fetchYahooSource(symbol, timeframe);
-        if (result && result.candles.length >= 60) return result;
+        if (result && result.candles.length >= 60) {
+          result.attempts = attempts.concat([{
+            name: result.source,
+            status: "success",
+            message: `${result.candles.length}本のOHLCVを取得しました。`,
+            endpoint: result.detail,
+            records: result.candles.length,
+            lastCandleAt: result.lastCandleAt,
+            durationMs: 0,
+          }]);
+          return result;
+        }
       } catch (error) {
+        attempts.push({
+          name: symbol.binance ? "Binance Spot Klines" : "Yahoo Finance Chart API",
+          status: "failed",
+          message: error.message || "公開データ取得に失敗しました。",
+          endpoint: symbol.binance ? "https://api.binance.com/api/v3/klines" : "https://query1.finance.yahoo.com/v8/finance/chart",
+          records: 0,
+          lastCandleAt: null,
+          durationMs: 0,
+        });
         console.warn("public OHLCV failed", error);
       }
-      return generateDemoCandles(symbol, timeframe, limit);
+      const demo = generateDemoCandles(symbol, timeframe, limit);
+      demo.attempts = attempts;
+      demo.fallbackReason = attempts.length ? attempts.filter((item) => item.status === "failed").map((item) => `${item.name}: ${item.message}`).join(" / ") : "実データ接続先が未設定です。";
+      return demo;
     }
 
     function emaSeries(values, period) {
@@ -881,13 +1069,37 @@
     }
 
     function SourceNotice({ market }) {
+      const attempts = market.primary.attempts || [];
       return (
         <div className="notice">
           <strong>データ状態:</strong> {market.primary.source} / {market.primary.real ? "実OHLCVで計算中" : "モック（決定論的デモOHLCV）でUI検証中"}
           <br />
+          <strong>最終更新:</strong> {formatDateTime(market.primary.lastUpdatedAt)} / <strong>最終ローソク足:</strong> {formatDateTime(market.primary.lastCandleAt)}
+          <br />
           {market.primary.real
             ? "RSI / MACD / MA / ADX / ATR / ボリンジャーバンドは取得OHLCVから本計算しています。"
             : "実データ接続に失敗したため、判定・価格帯・バックテストは実取引根拠ではありません。モック表示は意図的に残しています。"}
+          {market.primary.fallbackReason ? <div className="small">フォールバック理由: {market.primary.fallbackReason}</div> : null}
+          {attempts.length ? (
+            <div className="table-wrap" style={{ marginTop: 10 }}>
+              <table>
+                <thead>
+                  <tr><th>接続先</th><th>状態</th><th>件数</th><th>最終足</th><th>理由</th></tr>
+                </thead>
+                <tbody>
+                  {attempts.map((attempt, index) => (
+                    <tr key={`${attempt.name}-${index}`}>
+                      <td>{attempt.name}</td>
+                      <td>{attempt.status === "success" ? "成功" : attempt.status === "skipped" ? "未設定" : "失敗"}</td>
+                      <td>{attempt.records || 0}</td>
+                      <td>{formatDateTime(attempt.lastCandleAt)}</td>
+                      <td>{attempt.message}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
         </div>
       );
     }
@@ -1051,7 +1263,7 @@
           </div>
           <div className="grid three">
             <Metric title="疑似ライブ価格" value={formatPrice(livePrice, symbol)} tone="gold" sub="画面表示用のみ。AI画像分析判定には未使用。" />
-            <Metric title="取得ソース" value={market.primary.source} sub={market.primary.real ? "実OHLCV" : "モック表示中"} />
+            <Metric title="取得ソース" value={market.primary.source} sub={`${market.primary.real ? "実OHLCV" : "モック表示中"} / 更新 ${formatDateTime(market.primary.lastUpdatedAt)}`} />
             <Metric title="経済指標フィルター" value={analysis.economic.active ? "発動中" : "非発動"} tone={analysis.economic.active ? "danger" : "good"} sub={analysis.economic.active ? analysis.economic.event.title : analysis.economic.source} />
           </div>
           <div className="grid two">
@@ -1142,6 +1354,20 @@
             <div className="card"><h3>バックテスト</h3><p>勝率、PF、最大DD、期待値、取引数を表示し、検証不足なら信頼度を表示しません。</p></div>
             <div className="card"><h3>Claude貼り付け用仕様書コピー</h3><button className="button" onClick={copySpec}>仕様メモをコピー</button></div>
           </div>
+          <div className="card">
+            <h3>実データ接続設定</h3>
+            <p>MT5 Bridge / Broker API / Market Data Proxy は、以下の環境変数でURLとOHLCVパスを指定します。APIキーやトークンはReactへ注入せず、BridgeまたはProxyサーバー側の環境変数で管理してください。</p>
+            <div className="table-wrap">
+              <table>
+                <tbody>
+                  <tr><th>Market Data Proxy</th><td>MARKET_DATA_PROXY_URL / MARKET_DATA_PROXY_PATH</td></tr>
+                  <tr><th>Broker API</th><td>BROKER_API_BASE_URL / BROKER_API_OHLCV_PATH</td></tr>
+                  <tr><th>MT5 Bridge</th><td>MT5_BRIDGE_URL / MT5_BRIDGE_OHLCV_PATH</td></tr>
+                  <tr><th>期待レスポンス</th><td>candles/data/results/rates/bars/ohlcv の配列、または [time, open, high, low, close, volume] 配列形式</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div className="card soft">
             <h3>現在の検証状態</h3>
             <div className="pill-row">
@@ -1226,6 +1452,12 @@
           <div className="card soft">
             <h3>市場概況</h3>
             <p>現在の対象銘柄は {analysis.symbol.name}、対象時間足は {analysis.timeframe.label} です。実OHLCV取得状態、MTF整合、イベント接近、バックテスト検証状態をもとにWait寄せを優先します。</p>
+            <div className="pill-row">
+              <span className={`pill ${analysis.market.primary.real ? "good" : "wait"}`}>データ: {analysis.market.primary.real ? "実OHLCV" : "モック"}</span>
+              <span className="pill">取得先: {analysis.market.primary.source}</span>
+              <span className="pill">最終更新: {formatDateTime(analysis.market.primary.lastUpdatedAt)}</span>
+              <span className="pill">最終足: {formatDateTime(analysis.market.primary.lastCandleAt)}</span>
+            </div>
           </div>
           <div className="card">
             <h3>注目イベント</h3>
