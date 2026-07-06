@@ -395,7 +395,7 @@
     function fetchWithTimeout(url, options) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 9000);
-      return fetch(url, { ...(options || {}), signal: controller.signal })
+      return fetch(url, Object.assign({}, options || {}, { signal: controller.signal }))
         .finally(() => clearTimeout(timeoutId));
     }
 
@@ -989,11 +989,11 @@
       }, [symbol.id, timeframe.id, analysis.decision, analysis.basePrice]);
 
       function updateSymbol(id) {
-        setState((prev) => ({ ...prev, symbol: symbolById(id) }));
+        setState((prev) => Object.assign({}, prev, { symbol: symbolById(id) }));
       }
 
       function updateTimeframe(id) {
-        setState((prev) => ({ ...prev, timeframe: timeframeById(id) }));
+        setState((prev) => Object.assign({}, prev, { timeframe: timeframeById(id) }));
       }
 
       async function consumeFile(file) {
@@ -1007,13 +1007,14 @@
           console.warn("sha256 failed", error);
         }
         const detected = detectSymbolFromFileName(file.name);
-        setState((prev) => ({ ...prev, symbol: symbolById(detected), imageHash }));
+        setState((prev) => Object.assign({}, prev, { symbol: symbolById(detected), imageHash }));
         setImage({ name: file.name, url: URL.createObjectURL(file), hash: imageHash });
       }
 
       useEffect(() => {
         function onPaste(event) {
-          const item = Array.from(event.clipboardData?.items || []).find((entry) => entry.type.startsWith("image/"));
+          const clipboardItems = event.clipboardData && event.clipboardData.items ? event.clipboardData.items : [];
+          const item = Array.from(clipboardItems).find((entry) => entry.type.startsWith("image/"));
           if (item) consumeFile(item.getAsFile());
         }
         window.addEventListener("paste", onPaste);
@@ -1064,7 +1065,7 @@
               <div
                 className={`drop-zone ${dragging ? "dragging" : ""}`}
                 tabIndex="0"
-                onClick={() => fileInput.current?.click()}
+                onClick={() => { if (fileInput.current) fileInput.current.click(); }}
                 onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
                 onDrop={(event) => {
@@ -1117,7 +1118,7 @@
                     <td>{symbol.currency}</td>
                     <td>{symbol.tv}</td>
                     <td>{symbol.binance ? `Binance:${symbol.binance}` : `Yahoo:${symbol.yahoo}`}</td>
-                    <td><button className="button secondary" onClick={() => setState((prev) => ({ ...prev, symbol }))}>分析へ反映</button></td>
+                    <td><button className="button secondary" onClick={() => setState((prev) => Object.assign({}, prev, { symbol }))}>分析へ反映</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -1129,7 +1130,7 @@
 
     function ServicesScreen({ analysis }) {
       function copySpec() {
-        navigator.clipboard?.writeText(SERVICES_SPEC);
+        if (navigator.clipboard) navigator.clipboard.writeText(SERVICES_SPEC);
       }
       return (
         <div className="section">
@@ -1197,9 +1198,9 @@
             <div className="card">
               <h3>執行品質記録</h3>
               <div className="controls">
-                <label className="field"><span>スプレッド</span><input value={execForm.spread} onChange={(event) => setExecForm({ ...execForm, spread: event.target.value })} /></label>
-                <label className="field"><span>スリッページ</span><input value={execForm.slippage} onChange={(event) => setExecForm({ ...execForm, slippage: event.target.value })} /></label>
-                <label className="field"><span>約定時間(ms)</span><input value={execForm.executionMs} onChange={(event) => setExecForm({ ...execForm, executionMs: event.target.value })} /></label>
+                <label className="field"><span>スプレッド</span><input value={execForm.spread} onChange={(event) => setExecForm(Object.assign({}, execForm, { spread: event.target.value }))} /></label>
+                <label className="field"><span>スリッページ</span><input value={execForm.slippage} onChange={(event) => setExecForm(Object.assign({}, execForm, { slippage: event.target.value }))} /></label>
+                <label className="field"><span>約定時間(ms)</span><input value={execForm.executionMs} onChange={(event) => setExecForm(Object.assign({}, execForm, { executionMs: event.target.value }))} /></label>
               </div>
               <button className="button" onClick={addExecLog}>執行ログを追加</button>
               <div className="list" style={{ marginTop: 12 }}>
