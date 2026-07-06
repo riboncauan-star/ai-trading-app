@@ -296,6 +296,7 @@
 - 実データ未取得またはバックテスト未検証時は信頼度を表示しない
 - 経済指標接近時は Wait 固定
 - エントリー表示には必ず損切り価格と無効化条件を併記
+- バックテストはエントリー、TP1/TP2、SL、スプレッド、スリッページ、手数料を考慮
 - 接続設定: MARKET_DATA_PROXY_URL / BROKER_API_BASE_URL / MT5_BRIDGE_URL
 - OHLCVパスは {symbol} / {timeframe} / {interval} / {limit} / {count} のテンプレート指定に対応
 - APIキーはReactへ渡さず、Broker APIプロキシまたはMT5 Bridge側の環境変数で管理`;
@@ -983,70 +984,198 @@
       return active ? { active: true, event: active, source: calendar.source } : { active: false, source: calendar.source };
     }
 
-    function calculateBacktest(candles, sourceReal) {
+    function defaultExecutionCosts(symbol) {
+      const spread = symbol.base * symbol.volatility * 0.35;
+      const slippage = spread * 0.3;
+      const commission = symbol.group === "暗号通貨" ? symbol.base * 0.0004 : symbol.base * 0.00002;
+      return { spread: spread, slippage: slippage, commission: commission };
+    }
+
+    function resolveExecutionCosts(symbol, execLogs) {
+      const defaults = defaultExecutionCosts(symbol);
+      if (!execLogs || !execLogs.length) {
+        return Object.assign({}, defaults, { source: "銘柄別デフォルト" });
+      }
+      let spreadSum = 0;
+      let slipSum = 0;
+      for (let i = 0; i < execLogs.length; i += 1) {
+        spreadSum += numberOr(execLogs[i].spread, 0);
+        slipSum += numberOr(execLogs[i].slippage, 0);
+      }
+      const avgSpread = spreadSum / execLogs.length;
+      const avgSlip = slipSum / execLogs.length;
+      return {
+        spread: avgSpread > 0 ? avgSpread : defaults.spread,
+        slippage: avgSlip > 0 ? avgSlip : defaults.slippage,
+        commission: defaults.commission,
+        source: "執行品質ログ平均",
+      };
+    }
+
+    function applyEntryFill(direction, rawPrice, costs) {
+      const halfSpread = costs.spread / 2;
+      if (direction === "Buy") return rawPrice + halfSpread + costs.slippage;
+      return rawPrice - halfSpread - costs.slippage;
+    }
+
+    function applyExitFill(direction, rawPrice, costs, isStop) {
+      const halfSpread = costs.spread / 2;
+      const slip = isStop ? costs.slippage * 1.35 : costs.slippage;
+      if (direction === "Buy") return rawPrice - halfSpread - slip;
+      return rawPrice + halfSpread + slip;
+    }
+
+    function computeTpMultiplier(ind, timeframe) {
+      const adxValue = numberOr(ind.adx, 0);
+      const trendMultiplier = adxValue >= 34 ? 1.85 : adxValue >= 24 ? 1.35 : adxValue >= 16 ? 0.95 : 0.65;
+      const timeMultiplier = timeframe.id === "1M" ? 2.2 : timeframe.id === "1W" ? 1.8 : timeframe.id === "1D" ? 1.35 : timeframe.id === "4H" ? 1.1 : timeframe.id === "1H" ? 0.92 : 0.72;
+      const momentumMultiplier = clamp(1 + Math.abs(ind.momentum) * 0.45, 0.75, 1.45);
+      return clamp(trendMultiplier * timeMultiplier * momentumMultiplier, 0.55, 3.6);
+    }
+
+    function legPnl(direction, entryFill, exitFill, size) {
+      if (direction === "Buy") return size * (exitFill - entryFill);
+      return size * (entryFill - exitFill);
+    }
+
+    function simulateBacktestTrade(candles, signalIndex, direction, ind, timeframe, costs) {
+      const atrValue = ind.atr;
+      const adxValue = numberOr(ind.adx, 0);
+      const tpMultiplier = computeTpMultiplier(ind, timeframe);
+      const slDistance = atrValue * (adxValue >= 24 ? 1.05 : 0.82);
+      const tp1Distance = atrValue * tpMultiplier;
+      const tp2Distance = atrValue * tpMultiplier * 1.75;
+      const entryBarIndex = signalIndex + 1;
+      const entryBar = candles[entryBarIndex];
+      if (!entryBar || !Number.isFinite(slDistance) || slDistance <= 0) return null;
+      const rawEntry = entryBar.open;
+      const entryFill = applyEntryFill(direction, rawEntry, costs);
+      const rawStop = direction === "Buy" ? rawEntry - slDistance : rawEntry + slDistance;
+      const rawTp1 = direction === "Buy" ? rawEntry + tp1Distance : rawEntry - tp1Distance;
+      const rawTp2 = direction === "Buy" ? rawEntry + tp2Distance : rawEntry - tp2Distance;
+      const maxBars = 24;
+      let remaining = 1;
+      let pnl = -costs.commission;
+      let tp1Closed = false;
+      let exitIndex = entryBarIndex;
+      for (let j = entryBarIndex; j < Math.min(candles.length, entryBarIndex + maxBars); j += 1) {
+        const bar = candles[j];
+        exitIndex = j;
+        const stopHit = direction === "Buy" ? bar.low <= rawStop : bar.high >= rawStop;
+        const tp1Hit = direction === "Buy" ? bar.high >= rawTp1 : bar.low <= rawTp1;
+        const tp2Hit = direction === "Buy" ? bar.high >= rawTp2 : bar.low <= rawTp2;
+        if (stopHit && (tp1Hit || tp2Hit)) {
+          const exitFill = applyExitFill(direction, rawStop, costs, true);
+          pnl += legPnl(direction, entryFill, exitFill, remaining);
+          remaining = 0;
+          break;
+        }
+        if (stopHit) {
+          const exitFill = applyExitFill(direction, rawStop, costs, true);
+          pnl += legPnl(direction, entryFill, exitFill, remaining);
+          remaining = 0;
+          break;
+        }
+        if (!tp1Closed && tp1Hit) {
+          const exitFill = applyExitFill(direction, rawTp1, costs, false);
+          pnl += legPnl(direction, entryFill, exitFill, 0.5);
+          pnl -= costs.commission * 0.5;
+          remaining = 0.5;
+          tp1Closed = true;
+        }
+        if (tp2Hit && remaining > 0) {
+          const exitFill = applyExitFill(direction, rawTp2, costs, false);
+          pnl += legPnl(direction, entryFill, exitFill, remaining);
+          pnl -= costs.commission * remaining;
+          remaining = 0;
+          break;
+        }
+      }
+      if (remaining > 0) {
+        const exitBar = candles[Math.min(candles.length - 1, entryBarIndex + maxBars)];
+        const exitFill = applyExitFill(direction, exitBar.close, costs, false);
+        pnl += legPnl(direction, entryFill, exitFill, remaining);
+        pnl -= costs.commission * remaining;
+        exitIndex = Math.min(candles.length - 1, entryBarIndex + maxBars);
+      }
+      return { pnl: pnl, exitIndex: exitIndex };
+    }
+
+    function emptyBacktest(status, costs) {
+      return {
+        status: status,
+        trades: 0,
+        winRate: null,
+        profitFactor: null,
+        maxDrawdown: null,
+        maxDrawdownPct: null,
+        expectancy: null,
+        grossProfit: null,
+        grossLoss: null,
+        avgWin: null,
+        avgLoss: null,
+        costs: costs || null,
+        confidenceAllowed: false,
+      };
+    }
+
+    function calculateBacktest(candles, sourceReal, symbol, timeframe, execLogs) {
+      const costs = resolveExecutionCosts(symbol, execLogs);
       if (!sourceReal || candles.length < 120) {
-        return { status: "未検証", trades: 0, winRate: null, profitFactor: null, maxDrawdown: null, expectancy: null, confidenceAllowed: false };
+        return emptyBacktest("未検証", costs);
       }
       const trades = [];
       let equity = 0;
       let peak = 0;
       let maxDrawdown = 0;
-      for (let i = 80; i < candles.length - 18; i += 1) {
-        const slice = candles.slice(0, i + 1);
+      let maxDrawdownPct = 0;
+      let index = 80;
+      while (index < candles.length - 26) {
+        const slice = candles.slice(0, index + 1);
         const ind = calculateIndicators(slice);
-        if (!Number.isFinite(ind.atr) || !Number.isFinite(ind.adx) || ind.adx < 18 || ind.direction === "Wait") continue;
-        const entry = candles[i + 1].open;
-        const direction = ind.direction;
-        const risk = ind.atr * 1.05;
-        const reward = ind.atr * (ind.adx >= 34 ? 1.9 : ind.adx >= 24 ? 1.45 : 1.1);
-        const stop = direction === "Buy" ? entry - risk : entry + risk;
-        const target = direction === "Buy" ? entry + reward : entry - reward;
-        let result = 0;
-        for (let j = i + 1; j < Math.min(candles.length, i + 18); j += 1) {
-          const bar = candles[j];
-          const hitStop = direction === "Buy" ? bar.low <= stop : bar.high >= stop;
-          const hitTarget = direction === "Buy" ? bar.high >= target : bar.low <= target;
-          if (hitStop && hitTarget) {
-            result = -risk;
-            break;
-          }
-          if (hitStop) {
-            result = -risk;
-            break;
-          }
-          if (hitTarget) {
-            result = reward;
-            break;
-          }
+        if (!Number.isFinite(ind.atr) || !Number.isFinite(ind.adx) || ind.adx < 18 || ind.direction === "Wait") {
+          index += 1;
+          continue;
         }
-        if (result === 0) {
-          const exit = candles[Math.min(candles.length - 1, i + 18)].close;
-          result = direction === "Buy" ? exit - entry : entry - exit;
+        const simulated = simulateBacktestTrade(candles, index, ind.direction, ind, timeframe, costs);
+        if (!simulated) {
+          index += 1;
+          continue;
         }
-        trades.push(result);
-        equity += result;
-        peak = Math.max(peak, equity);
-        maxDrawdown = Math.max(maxDrawdown, peak - equity);
+        trades.push(simulated.pnl);
+        equity += simulated.pnl;
+        if (equity > peak) peak = equity;
+        const drawdown = peak - equity;
+        if (drawdown > maxDrawdown) maxDrawdown = drawdown;
+        if (peak > 0 && drawdown / peak > maxDrawdownPct) maxDrawdownPct = drawdown / peak;
+        index = Math.max(index + 1, simulated.exitIndex + 1);
       }
       if (!trades.length) {
-        return { status: "検証不足", trades: 0, winRate: null, profitFactor: null, maxDrawdown: null, expectancy: null, confidenceAllowed: false };
+        return emptyBacktest("検証不足", costs);
       }
       const wins = trades.filter((item) => item > 0);
       const losses = trades.filter((item) => item < 0);
       const grossProfit = wins.reduce((sum, item) => sum + item, 0);
       const grossLoss = Math.abs(losses.reduce((sum, item) => sum + item, 0));
+      const totalPnl = trades.reduce((sum, item) => sum + item, 0);
       return {
         status: trades.length >= 20 ? "検証済み" : "検証不足",
         trades: trades.length,
         winRate: wins.length / trades.length,
         profitFactor: grossLoss === 0 ? null : grossProfit / grossLoss,
-        maxDrawdown,
-        expectancy: trades.reduce((sum, item) => sum + item, 0) / trades.length,
+        maxDrawdown: maxDrawdown,
+        maxDrawdownPct: peak > 0 ? maxDrawdownPct : null,
+        expectancy: totalPnl / trades.length,
+        grossProfit: grossProfit,
+        grossLoss: grossLoss,
+        avgWin: wins.length ? grossProfit / wins.length : null,
+        avgLoss: losses.length ? grossLoss / losses.length : null,
+        costs: costs,
         confidenceAllowed: trades.length >= 20,
       };
     }
 
-    function buildAnalysis(symbol, timeframe, market, imageHash, calendar) {
+    function buildAnalysis(symbol, timeframe, market, imageHash, calendar, execLogs) {
       const candles = market.primary.candles;
       const latest = candles[candles.length - 1] || { close: symbol.base };
       const indicators = calculateIndicators(candles);
@@ -1092,10 +1221,7 @@
         reason = "ADX相当トレンド強度が低く、レンジ相場としてWaitへ寄せました。";
       }
       const atrValue = Number.isFinite(indicators.atr) ? indicators.atr : basePrice * symbol.volatility * 4;
-      const trendMultiplier = adxValue >= 34 ? 1.85 : adxValue >= 24 ? 1.35 : adxValue >= 16 ? 0.95 : 0.65;
-      const timeMultiplier = timeframe.id === "1M" ? 2.2 : timeframe.id === "1W" ? 1.8 : timeframe.id === "1D" ? 1.35 : timeframe.id === "4H" ? 1.1 : timeframe.id === "1H" ? 0.92 : 0.72;
-      const momentumMultiplier = clamp(1 + Math.abs(indicators.momentum) * 0.45, 0.75, 1.45);
-      const tpMultiplier = clamp(trendMultiplier * timeMultiplier * momentumMultiplier, 0.55, 3.6);
+      const tpMultiplier = computeTpMultiplier(indicators, timeframe);
       const directionSign = decision === "Sell" ? -1 : 1;
       const entryMin = decision === "Wait" ? null : basePrice - directionSign * atrValue * 0.18;
       const entryMax = decision === "Wait" ? null : basePrice + directionSign * atrValue * 0.12;
@@ -1104,7 +1230,7 @@
       const sl = decision === "Wait" ? null : basePrice - directionSign * atrValue * (adxValue >= 24 ? 1.05 : 0.82);
       const risk = sl === null ? null : Math.abs(basePrice - sl);
       const rr = risk ? Math.abs(((tp1 + tp2) / 2) - basePrice) / risk : null;
-      const backtest = calculateBacktest(candles, market.primary.real);
+      const backtest = calculateBacktest(candles, market.primary.real, symbol, timeframe, execLogs);
       const confidence = backtest.confidenceAllowed
         ? clamp(48 + Math.abs(diff) * 0.35 + Math.min(adxValue, 45) * 0.45 + Math.min(backtest.profitFactor || 0, 2.8) * 6, 45, 88)
         : null;
@@ -1134,7 +1260,7 @@
         rr,
         atrValue,
         tpMultiplier,
-        momentumMultiplier,
+        momentumMultiplier: clamp(1 + Math.abs(indicators.momentum) * 0.45, 0.75, 1.45),
         backtest,
         confidence,
         realValidated: market.primary.real && backtest.confidenceAllowed,
@@ -1260,15 +1386,24 @@
           </div>
           <div className="card">
             <h3>バックテスト結果</h3>
+            <div className="small" style={{ marginBottom: 10 }}>
+              エントリー、TP1/TP2（50%分割）、SL、スプレッド、スリッページ、手数料を考慮した検証です。
+              {backtest.costs ? ` コスト前提: スプレッド ${formatPrice(backtest.costs.spread, symbol)} / スリッページ ${formatPrice(backtest.costs.slippage, symbol)} / 手数料 ${formatPrice(backtest.costs.commission, symbol)}（${backtest.costs.source}）` : ""}
+            </div>
             <div className="grid three">
               <Metric title="検証ステータス" value={backtest.status} tone={backtest.confidenceAllowed ? "good" : "wait"} />
               <Metric title="勝率" value={backtest.winRate === null ? "-" : `${(backtest.winRate * 100).toFixed(1)}%`} />
               <Metric title="プロフィットファクター" value={backtest.profitFactor === null ? "-" : backtest.profitFactor.toFixed(2)} />
             </div>
             <div className="grid three">
-              <Metric title="最大DD" value={backtest.maxDrawdown === null ? "-" : formatPrice(backtest.maxDrawdown, symbol)} />
-              <Metric title="期待値" value={backtest.expectancy === null ? "-" : formatPrice(backtest.expectancy, symbol)} />
+              <Metric title="最大DD" value={backtest.maxDrawdown === null ? "-" : formatPrice(backtest.maxDrawdown, symbol)} sub={backtest.maxDrawdownPct === null ? "" : `最大DD率 ${(backtest.maxDrawdownPct * 100).toFixed(1)}%`} />
+              <Metric title="期待値" value={backtest.expectancy === null ? "-" : formatPrice(backtest.expectancy, symbol)} sub="1トレードあたりの純損益（コスト込み）" />
               <Metric title="取引数" value={`${backtest.trades}件`} />
+            </div>
+            <div className="grid three">
+              <Metric title="総利益" value={backtest.grossProfit === null ? "-" : formatPrice(backtest.grossProfit, symbol)} />
+              <Metric title="総損失" value={backtest.grossLoss === null ? "-" : formatPrice(backtest.grossLoss, symbol)} />
+              <Metric title="平均勝ち / 負け" value={backtest.avgWin === null ? "-" : `${formatPrice(backtest.avgWin, symbol)} / ${backtest.avgLoss === null ? "-" : formatPrice(backtest.avgLoss, symbol)}`} />
             </div>
           </div>
         </div>
@@ -1449,7 +1584,7 @@
             <div className="card"><h3>学習</h3><p>RSI / MACD / MA / ADX / ATR / BB の計算値と判定理由を日本語で確認できます。</p></div>
             <div className="card"><h3>ニュース</h3><p>設定済み経済指標カレンダーAPIまたは内蔵推定カレンダーで高重要イベント接近を検知します。</p></div>
             <div className="card"><h3>リスク管理</h3><p>損切りなしの提案は禁止。RR、ATR、TP可変倍率、無効化条件を併記します。</p></div>
-            <div className="card"><h3>バックテスト</h3><p>勝率、PF、最大DD、期待値、取引数を表示し、検証不足なら信頼度を表示しません。</p></div>
+            <div className="card"><h3>バックテスト</h3><p>エントリー、TP1/TP2、SL、スプレッド、スリッページ、手数料を考慮し、勝率、PF、最大DD、期待値、取引数を表示します。検証不足なら信頼度を表示しません。</p></div>
             <div className="card"><h3>Claude貼り付け用仕様書コピー</h3><button className="button" onClick={copySpec}>仕様メモをコピー</button></div>
           </div>
           <div className="card">
@@ -1593,7 +1728,7 @@
       const [history, setHistory] = useLocalStorage("ai-multi-analysis-history", []);
       const [execLogs, setExecLogs] = useLocalStorage("ai-multi-analysis-exec-logs", []);
 
-      const analysis = useMemo(() => buildAnalysis(state.symbol, state.timeframe, market, state.imageHash, calendar), [state.symbol, state.timeframe, market, state.imageHash, calendar]);
+      const analysis = useMemo(() => buildAnalysis(state.symbol, state.timeframe, market, state.imageHash, calendar, execLogs), [state.symbol, state.timeframe, market, state.imageHash, calendar, execLogs]);
 
       async function loadMarket() {
         setLoading(true);
