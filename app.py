@@ -22,6 +22,7 @@ CONFIG = {
     "mt5BridgeUrl": os.getenv("MT5_BRIDGE_URL", ""),
     "mt5BridgePath": os.getenv("MT5_BRIDGE_OHLCV_PATH", "/ohlcv"),
     "economicCalendarUrl": os.getenv("ECONOMIC_CALENDAR_URL", ""),
+    "economicCalendarPath": os.getenv("ECONOMIC_CALENDAR_PATH", "/events"),
 }
 
 

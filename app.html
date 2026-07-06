@@ -294,7 +294,8 @@
 - XAUEUR: OANDA:XAUEUR / Yahoo: XAUEUR=X として独立取得。XAUUSD/GOLDへの自動変換は禁止
 - 判定シード: 画像Hash + 銘柄 + 正規化基準価格 + 時間足
 - 実データ未取得またはバックテスト未検証時は信頼度を表示しない
-- 経済指標接近時は Wait 固定
+- 経済指標接近時は Wait 固定（雇用統計 / CPI / FOMC / 中央銀行政策発表など高重要のみ）
+- 経済指標API: ECONOMIC_CALENDAR_URL / ECONOMIC_CALENDAR_PATH
 - エントリー表示には必ず損切り価格と無効化条件を併記
 - バックテストはエントリー、TP1/TP2、SL、スプレッド、スリッページ、手数料を考慮
 - 接続設定: MARKET_DATA_PROXY_URL / BROKER_API_BASE_URL / MT5_BRIDGE_URL
@@ -924,6 +925,88 @@
       return "強い";
     }
 
+    const HIGH_IMPACT_KEYWORDS = [
+      "雇用統計", "NFP", "NONFARM", "PAYROLL", "CPI", "FOMC", "政策金利", "利下げ", "利上げ",
+      "CENTRALBANK", "CENTRAL BANK", "ECB", "BOJ", "BOE", "FED", "政策発表", "RATE DECISION",
+      "INTEREST RATE", "雇用", "消費者物価", "金融政策",
+    ];
+
+    function firstDefinedValue(row, names) {
+      for (let i = 0; i < names.length; i += 1) {
+        if (row && Object.prototype.hasOwnProperty.call(row, names[i]) && row[names[i]] !== null && row[names[i]] !== undefined && row[names[i]] !== "") {
+          return row[names[i]];
+        }
+      }
+      return undefined;
+    }
+
+    function normalizeEconomicImpact(value) {
+      const text = String(value || "").toLowerCase();
+      if (text === "3" || text === "high" || text === "red" || text === "important" || text === "高" || text === "高重要") return "high";
+      if (text === "2" || text === "medium" || text === "orange" || text === "moderate" || text === "中") return "medium";
+      if (text === "1" || text === "low" || text === "yellow" || text === "低") return "low";
+      return "medium";
+    }
+
+    function isHighImpactEvent(event) {
+      const impact = normalizeEconomicImpact(event.impact);
+      if (impact === "high") return true;
+      const title = String(event.title || "").toUpperCase().replace(/[^A-Z0-9\u3040-\u9FFF]/g, "");
+      for (let i = 0; i < HIGH_IMPACT_KEYWORDS.length; i += 1) {
+        const keyword = HIGH_IMPACT_KEYWORDS[i].toUpperCase().replace(/[^A-Z0-9\u3040-\u9FFF]/g, "");
+        if (title.indexOf(keyword) >= 0) return true;
+      }
+      return false;
+    }
+
+    function defaultEventWindow(event) {
+      const title = String(event.title || "").toUpperCase();
+      if (title.indexOf("FOMC") >= 0 || title.indexOf("政策") >= 0 || title.indexOf("RATE") >= 0 || title.indexOf("CENTRAL") >= 0) return 240;
+      return 180;
+    }
+
+    function findEconomicRows(payload, depth) {
+      if (!payload || depth > 4) return [];
+      if (Array.isArray(payload)) return payload;
+      const keys = ["events", "data", "calendar", "results", "items", "economic_events"];
+      for (let i = 0; i < keys.length; i += 1) {
+        const rows = findEconomicRows(payload[keys[i]], depth + 1);
+        if (rows.length) return rows;
+      }
+      return [];
+    }
+
+    function mapEconomicEventRow(row) {
+      const title = firstDefinedValue(row, ["title", "name", "event", "event_name", "indicator", "description"]) || "経済指標";
+      const impact = firstDefinedValue(row, ["impact", "importance", "priority", "volatility", "strength"]);
+      const timeValue = firstDefinedValue(row, ["time", "datetime", "date", "timestamp", "event_time", "scheduled_at"]);
+      const windowMinutes = numberOr(firstDefinedValue(row, ["windowMinutes", "window_minutes", "buffer_minutes"]), 0);
+      const country = firstDefinedValue(row, ["country", "currency", "region"]) || "";
+      const event = {
+        title: title,
+        impact: impact || "high",
+        time: timeValue,
+        windowMinutes: windowMinutes > 0 ? windowMinutes : defaultEventWindow({ title: title }),
+        country: country,
+      };
+      return event;
+    }
+
+    function mapEconomicEvents(payload) {
+      const rows = findEconomicRows(payload, 0);
+      const mapped = [];
+      for (let i = 0; i < rows.length; i += 1) {
+        const event = mapEconomicEventRow(rows[i]);
+        if (!event.time) continue;
+        const timestamp = new Date(event.time).getTime();
+        if (!Number.isFinite(timestamp)) continue;
+        event.time = new Date(timestamp).toISOString();
+        if (isHighImpactEvent(event)) mapped.push(event);
+      }
+      mapped.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+      return mapped;
+    }
+
     function buildEconomicEvents(now = new Date()) {
       const events = [];
       const year = now.getUTCFullYear();
@@ -945,43 +1028,147 @@
         }
         return null;
       }
-      events.push({ title: "米雇用統計（推定）", impact: "high", time: firstWeekday(5).toISOString(), windowMinutes: 180 });
+      events.push({ title: "米雇用統計（推定）", impact: "high", time: firstWeekday(5).toISOString(), windowMinutes: 180, country: "US" });
       const cpi = nthWeekday(2, 2, 13, 30);
-      if (cpi) events.push({ title: "米CPI（推定）", impact: "high", time: cpi.toISOString(), windowMinutes: 180 });
+      if (cpi) events.push({ title: "米CPI（推定）", impact: "high", time: cpi.toISOString(), windowMinutes: 180, country: "US" });
       const fomc = nthWeekday(3, 4, 18, 0);
-      if (fomc) events.push({ title: "FOMC/中央銀行政策発表（推定）", impact: "high", time: fomc.toISOString(), windowMinutes: 240 });
+      if (fomc) events.push({ title: "FOMC/中央銀行政策発表（推定）", impact: "high", time: fomc.toISOString(), windowMinutes: 240, country: "US" });
       return events;
     }
 
+    function buildEconomicCalendarUrl() {
+      if (!APP_CONFIG.economicCalendarUrl) return "";
+      const base = String(APP_CONFIG.economicCalendarUrl || "").replace(/\/$/, "");
+      const path = String(APP_CONFIG.economicCalendarPath || "/events");
+      const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+      const now = new Date();
+      const from = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const to = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+      const url = new URL(`${base}${normalizedPath}`, window.location.origin);
+      url.searchParams.set("from", from.toISOString());
+      url.searchParams.set("to", to.toISOString());
+      url.searchParams.set("importance", "high");
+      url.searchParams.set("impact", "high");
+      return url.toString();
+    }
+
+    function emptyCalendarState(source, extra) {
+      return Object.assign({
+        events: [],
+        source: source,
+        apiConnected: false,
+        lastUpdatedAt: new Date().toISOString(),
+        endpoint: APP_CONFIG.economicCalendarUrl ? buildEconomicCalendarUrl() : "-",
+        fallbackReason: "",
+        attempts: [],
+      }, extra || {});
+    }
+
     async function fetchEconomicEvents() {
+      const fallbackEvents = buildEconomicEvents();
       if (!APP_CONFIG.economicCalendarUrl) {
-        return { events: buildEconomicEvents(), source: "内蔵の主要イベント推定カレンダー" };
+        return emptyCalendarState("内蔵の主要イベント推定カレンダー", {
+          events: fallbackEvents,
+          fallbackReason: "ECONOMIC_CALENDAR_URL が未設定のため推定カレンダーを使用しています。",
+        });
       }
+      const endpoint = buildEconomicCalendarUrl();
+      const startedAt = Date.now();
       try {
-        const response = await fetchWithTimeout(APP_CONFIG.economicCalendarUrl);
-        if (!response.ok) throw new Error("経済指標APIに接続できません");
+        const response = await fetchWithTimeout(endpoint, { headers: { Accept: "application/json" } });
+        const durationMs = Date.now() - startedAt;
+        if (!response.ok) {
+          return emptyCalendarState("内蔵の主要イベント推定カレンダー", {
+            events: fallbackEvents,
+            fallbackReason: `経済指標API接続失敗: HTTP ${response.status}`,
+            attempts: [{ status: "failed", message: `HTTP ${response.status}`, endpoint: endpoint, durationMs: durationMs }],
+          });
+        }
         const payload = await response.json();
-        const rows = Array.isArray(payload) ? payload : Array.isArray(payload.events) ? payload.events : [];
-        const events = rows.map((row) => ({
-          title: row.title || row.name || "経済指標",
-          impact: row.impact || row.importance || "high",
-          time: row.time || row.datetime || row.date,
-          windowMinutes: numberOr(row.windowMinutes || row.window_minutes, 180),
-        })).filter((row) => row.time);
-        return { events, source: "設定済み経済指標カレンダーAPI" };
+        const events = mapEconomicEvents(payload);
+        if (!events.length) {
+          return emptyCalendarState("内蔵の主要イベント推定カレンダー", {
+            events: fallbackEvents,
+            fallbackReason: "API応答に高重要イベントが見つからないため推定カレンダーへフォールバックしました。",
+            attempts: [{ status: "failed", message: "高重要イベント0件", endpoint: endpoint, durationMs: durationMs }],
+          });
+        }
+        return {
+          events: events,
+          source: "設定済み経済指標カレンダーAPI",
+          apiConnected: true,
+          lastUpdatedAt: new Date().toISOString(),
+          endpoint: endpoint,
+          fallbackReason: "",
+          attempts: [{ status: "success", message: `${events.length}件の高重要イベントを取得`, endpoint: endpoint, durationMs: durationMs }],
+        };
       } catch (error) {
-        console.warn("economic calendar failed", error);
-        return { events: buildEconomicEvents(), source: "内蔵の主要イベント推定カレンダー" };
+        return emptyCalendarState("内蔵の主要イベント推定カレンダー", {
+          events: fallbackEvents,
+          fallbackReason: error.message || "経済指標APIに接続できませんでした",
+          attempts: [{ status: "failed", message: error.message || "接続失敗", endpoint: endpoint, durationMs: Date.now() - startedAt }],
+        });
       }
     }
 
+    function formatMinutesLabel(minutes) {
+      if (minutes < 60) return `${minutes}分`;
+      const hours = Math.floor(minutes / 60);
+      const rest = minutes % 60;
+      return rest ? `${hours}時間${rest}分` : `${hours}時間`;
+    }
+
+    function buildEconomicFilterReason(event, minutesToEvent, phase, source) {
+      const windowMinutes = numberOr(event.windowMinutes, 180);
+      const phaseLabel = phase === "before" ? "発表前" : "発表後";
+      const timingLabel = minutesToEvent === 0 ? "進行中" : `${formatMinutesLabel(minutesToEvent)}（${phaseLabel}）`;
+      return `高重要イベント「${event.title}」${timingLabel}。前後${windowMinutes}分はエントリー禁止のため、AI総合判断をWait固定にしました。（${source}）`;
+    }
+
     function activeEconomicFilter(calendar, now = new Date()) {
-      const active = (calendar.events || []).find((event) => {
+      const events = calendar.events || [];
+      let nearest = null;
+      for (let i = 0; i < events.length; i += 1) {
+        const event = events[i];
+        if (!isHighImpactEvent(event)) continue;
         const timestamp = new Date(event.time).getTime();
-        if (!Number.isFinite(timestamp)) return false;
-        return Math.abs(now.getTime() - timestamp) <= numberOr(event.windowMinutes, 180) * 60000;
-      });
-      return active ? { active: true, event: active, source: calendar.source } : { active: false, source: calendar.source };
+        if (!Number.isFinite(timestamp)) continue;
+        const windowMinutes = numberOr(event.windowMinutes, defaultEventWindow(event));
+        const diffMs = timestamp - now.getTime();
+        const absMinutes = Math.round(Math.abs(diffMs) / 60000);
+        if (absMinutes > windowMinutes) continue;
+        const candidate = {
+          event: event,
+          minutesToEvent: absMinutes,
+          phase: diffMs >= 0 ? "before" : "after",
+          windowMinutes: windowMinutes,
+        };
+        if (!nearest || absMinutes < nearest.minutesToEvent) nearest = candidate;
+      }
+      if (!nearest) {
+        return {
+          active: false,
+          source: calendar.source,
+          apiConnected: !!calendar.apiConnected,
+          fallbackReason: calendar.fallbackReason || "",
+          endpoint: calendar.endpoint || "-",
+          lastUpdatedAt: calendar.lastUpdatedAt || null,
+        };
+      }
+      const reason = buildEconomicFilterReason(nearest.event, nearest.minutesToEvent, nearest.phase, calendar.source);
+      return {
+        active: true,
+        event: nearest.event,
+        source: calendar.source,
+        apiConnected: !!calendar.apiConnected,
+        fallbackReason: calendar.fallbackReason || "",
+        endpoint: calendar.endpoint || "-",
+        lastUpdatedAt: calendar.lastUpdatedAt || null,
+        minutesToEvent: nearest.minutesToEvent,
+        phase: nearest.phase,
+        windowMinutes: nearest.windowMinutes,
+        reason: reason,
+      };
     }
 
     function defaultExecutionCosts(symbol) {
@@ -1211,7 +1398,7 @@
       let reason = "Buy/Sellスコア差がヒステリシス幅を明確に超えました。";
       if (economic.active) {
         decision = "Wait";
-        reason = `${economic.event.title} の接近により経済指標フィルターが発動しています。`;
+        reason = economic.reason || `${economic.event.title} の接近により経済指標フィルターが発動しています。`;
       } else if (!higherAligned || !lowerAligned) {
         decision = "Wait";
         reason = "上位足と下位足の方向が一致していないためWaitへ寄せました。";
@@ -1334,6 +1521,11 @@
       return (
         <div className="section">
           <SourceNotice market={analysis.market} />
+          {analysis.economic.active ? (
+            <div className="notice">
+              <strong>経済指標フィルター発動中:</strong> {analysis.economic.reason}
+            </div>
+          ) : null}
           <div className="grid three">
             <Metric title="分析対象銘柄" value={symbol.name} tone="gold" sub={symbol.xauEur ? "XAUEURはユーロ建て金として独立管理" : symbol.group} />
             <Metric title="分析対象時間足" value={analysis.timeframe.label} sub={analysis.timeframe.style} />
@@ -1375,7 +1567,8 @@
                   <tr><th>テクニカル分析</th><td>MA20 {formatPrice(indicators.sma20, symbol)} / MA50 {formatPrice(indicators.sma50, symbol)} / MA200 {formatPrice(indicators.sma200, symbol)}。方向スコア {indicators.directionScore.toFixed(2)}</td></tr>
                   <tr><th>インディケーター総合評価</th><td>RSI {Number.isFinite(indicators.rsi) ? indicators.rsi.toFixed(1) : "-"} / MACDヒストグラム {Number.isFinite(indicators.macd.histogram) ? indicators.macd.histogram.toFixed(symbol.decimals + 1) : "-"} / ADX相当 {Number.isFinite(indicators.adx) ? indicators.adx.toFixed(1) : "-"}</td></tr>
                   <tr><th>ATR / ボリンジャーバンド</th><td>ATR {formatPrice(indicators.atr, symbol)} / 上限 {formatPrice(indicators.bb.upper, symbol)} / 中央 {formatPrice(indicators.bb.middle, symbol)} / 下限 {formatPrice(indicators.bb.lower, symbol)}</td></tr>
-                  <tr><th>ファンダメンタル分析</th><td>{analysis.economic.active ? `${analysis.economic.event.title} 接近。エントリー禁止。` : `高重要イベント接近なし（${analysis.economic.source}）`}</td></tr>
+                  <tr><th>ファンダメンタル分析</th><td>{analysis.economic.active ? analysis.economic.reason : `高重要イベント接近なし（${analysis.economic.source}）`}</td></tr>
+                  <tr><th>経済指標フィルター</th><td>{analysis.economic.active ? `発動中 / ${analysis.economic.reason}` : `非発動 / データ源 ${analysis.economic.source}${analysis.economic.fallbackReason ? ` / ${analysis.economic.fallbackReason}` : ""}`}</td></tr>
                   <tr><th>市場心理分析</th><td>画像Hashと基準価格から生成した決定論的補助スコアを使用。ライブ価格乱数や現在時刻は画像判定シードに使用しません。</td></tr>
                   <tr><th>上位足×下位足整合</th><td>上位足 {analysis.higherIndicators.direction} / 対象足 {indicators.direction} / 下位足 {analysis.lowerIndicators.direction}</td></tr>
                   <tr><th>無効化条件</th><td>損切り到達、上位足と下位足の不一致、ADX相当強度の低下、または経済指標フィルター発動。</td></tr>
@@ -1497,7 +1690,7 @@
           <div className="grid three">
             <Metric title="疑似ライブ価格" value={formatPrice(livePrice, symbol)} tone="gold" sub="画面表示用のみ。AI画像分析判定には未使用。" />
             <Metric title="取得ソース" value={market.primary.source} sub={`${market.primary.real ? "実OHLCV" : "モック表示中"} / 更新 ${formatDateTime(market.primary.lastUpdatedAt)}`} />
-            <Metric title="経済指標フィルター" value={analysis.economic.active ? "発動中" : "非発動"} tone={analysis.economic.active ? "danger" : "good"} sub={analysis.economic.active ? analysis.economic.event.title : analysis.economic.source} />
+            <Metric title="経済指標フィルター" value={analysis.economic.active ? "発動中" : "非発動"} tone={analysis.economic.active ? "danger" : "good"} sub={analysis.economic.active ? analysis.economic.reason : `${analysis.economic.source}${analysis.economic.apiConnected ? " / API接続済み" : ""}`} />
           </div>
           <div className="grid two">
             <div className="card">
@@ -1600,6 +1793,10 @@
                   <tr><th>時間足指定</th><td>Broker: 15m/1h/4h/1d/1w/1mo、MT5: M15/H1/H4/D1/W1/MN1 を自動送信</td></tr>
                   <tr><th>期待レスポンス</th><td>candles/data/results/rates/bars/ohlcv の配列、または [time, open, high, low, close, volume] 配列形式</td></tr>
                   <tr><th>列配列形式</th><td>time/open/high/low/close/volume がそれぞれ配列で返る形式にも対応</td></tr>
+                  <tr><th>経済指標カレンダー</th><td>ECONOMIC_CALENDAR_URL / ECONOMIC_CALENDAR_PATH</td></tr>
+                  <tr><th>クエリ</th><td>from / to / importance=high を自動付与。高重要イベントのみWait固定</td></tr>
+                  <tr><th>対象イベント</th><td>雇用統計、CPI、FOMC、中央銀行政策発表など impact=high またはキーワード一致</td></tr>
+                  <tr><th>カレンダー応答</th><td>events / data / calendar / results / items 配列。title, time, impact, windowMinutes</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1610,6 +1807,7 @@
               <span className="pill">判断: {analysis.decision}</span>
               <span className="pill">バックテスト: {analysis.backtest.status}</span>
               <span className="pill">信頼度: {analysis.confidence === null ? "未表示" : `${analysis.confidence.toFixed(1)}%`}</span>
+              <span className={`pill ${analysis.economic.active ? "danger" : "good"}`}>経済指標: {analysis.economic.active ? "Wait固定" : "通常"}</span>
             </div>
           </div>
         </div>
@@ -1696,6 +1894,17 @@
             </div>
           </div>
           <div className="card">
+            <h3>経済指標カレンダー</h3>
+            <div className="pill-row">
+              <span className={`pill ${calendar.apiConnected ? "good" : "wait"}`}>{calendar.apiConnected ? "API接続済み" : "推定カレンダー"}</span>
+              <span className="pill">取得元: {calendar.source}</span>
+              <span className="pill">更新: {formatDateTime(calendar.lastUpdatedAt)}</span>
+              <span className={`pill ${analysis.economic.active ? "danger" : "good"}`}>フィルター: {analysis.economic.active ? "発動中" : "非発動"}</span>
+            </div>
+            {calendar.fallbackReason ? <div className="small" style={{ marginTop: 8 }}>{calendar.fallbackReason}</div> : null}
+            {analysis.economic.active ? <div className="notice" style={{ marginTop: 10 }}>{analysis.economic.reason}</div> : null}
+          </div>
+          <div className="card">
             <h3>注目イベント</h3>
             <div className="list">
               {(calendar.events || []).slice(0, 8).map((event, index) => (
@@ -1722,7 +1931,7 @@
         const demo = generateDemoCandles(state.symbol, state.timeframe, 320);
         return { primary: demo, higher: demo, lower: demo };
       });
-      const [calendar, setCalendar] = useState({ events: buildEconomicEvents(), source: "内蔵の主要イベント推定カレンダー" });
+      const [calendar, setCalendar] = useState(() => emptyCalendarState("内蔵の主要イベント推定カレンダー", { events: buildEconomicEvents() }));
       const [loading, setLoading] = useState(false);
       const [status, setStatus] = useState("起動直後のデモOHLCVを表示中。実データ再計算を実行してください。");
       const [history, setHistory] = useLocalStorage("ai-multi-analysis-history", []);
@@ -1745,7 +1954,10 @@
           ]);
           setMarket({ primary, higher: higherData, lower: lowerData });
           setCalendar(calendarData);
-          setStatus(`${primary.source}から${primary.candles.length}本のOHLCVを取得しました。${primary.real ? "実データ計算です。" : "モック表示中です。"}`);
+          const calendarNote = calendarData.apiConnected
+            ? `${calendarData.source}から高重要イベント${calendarData.events.length}件を取得。`
+            : `${calendarData.source}を使用（${calendarData.fallbackReason || "API未接続"}）。`;
+          setStatus(`${primary.source}から${primary.candles.length}本のOHLCVを取得しました。${calendarNote}${primary.real ? " 実データ計算です。" : " モック表示中です。"}`);
         } catch (error) {
           const demo = generateDemoCandles(state.symbol, state.timeframe, 320);
           setMarket({ primary: demo, higher: demo, lower: demo });
