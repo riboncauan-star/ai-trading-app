@@ -23,6 +23,14 @@ jobs:
       uses: actions/setup-python@v3
       with:
         python-version: "3.10"
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+    - name: Install Node dependencies and run vitest
+      run: |
+        npm ci
+        npm test
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip

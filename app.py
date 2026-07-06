@@ -14,15 +14,27 @@ st.set_page_config(
 )
 
 
+def config_value(key: str, default: str = "") -> str:
+    value = os.getenv(key)
+    if value:
+        return value
+    try:
+        if key in st.secrets:
+            return str(st.secrets[key])
+    except Exception:
+        pass
+    return default
+
+
 CONFIG = {
-    "marketDataProxyUrl": os.getenv("MARKET_DATA_PROXY_URL", ""),
-    "marketDataProxyPath": os.getenv("MARKET_DATA_PROXY_PATH", "/ohlcv"),
-    "brokerApiBaseUrl": os.getenv("BROKER_API_BASE_URL", ""),
-    "brokerApiPath": os.getenv("BROKER_API_OHLCV_PATH", "/ohlcv"),
-    "mt5BridgeUrl": os.getenv("MT5_BRIDGE_URL", ""),
-    "mt5BridgePath": os.getenv("MT5_BRIDGE_OHLCV_PATH", "/ohlcv"),
-    "economicCalendarUrl": os.getenv("ECONOMIC_CALENDAR_URL", ""),
-    "economicCalendarPath": os.getenv("ECONOMIC_CALENDAR_PATH", "/events"),
+    "marketDataProxyUrl": config_value("MARKET_DATA_PROXY_URL", ""),
+    "marketDataProxyPath": config_value("MARKET_DATA_PROXY_PATH", "/ohlcv"),
+    "brokerApiBaseUrl": config_value("BROKER_API_BASE_URL", ""),
+    "brokerApiPath": config_value("BROKER_API_OHLCV_PATH", "/ohlcv"),
+    "mt5BridgeUrl": config_value("MT5_BRIDGE_URL", ""),
+    "mt5BridgePath": config_value("MT5_BRIDGE_OHLCV_PATH", "/ohlcv"),
+    "economicCalendarUrl": config_value("ECONOMIC_CALENDAR_URL", ""),
+    "economicCalendarPath": config_value("ECONOMIC_CALENDAR_PATH", "/events"),
 }
 
 
@@ -49,6 +61,10 @@ st.markdown(
 )
 
 
-html = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
-html = html.replace("__APP_CONFIG__", json.dumps(CONFIG, ensure_ascii=False))
-components.html(html, height=2400, scrolling=True)
+def load_embed_html() -> str:
+    path = Path(__file__).with_name("app.html")
+    html = path.read_text(encoding="utf-8")
+    return html.replace("__APP_CONFIG__", json.dumps(CONFIG, ensure_ascii=False))
+
+
+components.html(load_embed_html(), height=2400, scrolling=True)

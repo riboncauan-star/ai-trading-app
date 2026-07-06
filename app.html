@@ -413,6 +413,7 @@
 - エントリー表示には必ず損切り価格と無効化条件を併記
 - バックテストはエントリー、TP1/TP2、SL、スプレッド、スリッページ、手数料を考慮
 - 接続設定: MARKET_DATA_PROXY_URL / BROKER_API_BASE_URL / MT5_BRIDGE_URL
+- ローカルOHLCVプロキシ: python3 ohlcv_proxy.py（MARKET_DATA_PROXY_URL=http://localhost:8787）
 - OHLCVパスは {symbol} / {timeframe} / {interval} / {limit} / {count} のテンプレート指定に対応
 - APIキーはReactへ渡さず、Broker APIプロキシまたはMT5 Bridge側の環境変数で管理`;
 
@@ -1292,6 +1293,28 @@
       return { spread: spread, slippage: slippage, commission: commission };
     }
 
+    function computeBidAsk(midPrice, symbol, execLogs) {
+      const costs = resolveExecutionCosts(symbol, execLogs);
+      const halfSpread = costs.spread / 2;
+      return {
+        bid: midPrice - halfSpread,
+        ask: midPrice + halfSpread,
+        spread: costs.spread,
+        slippage: costs.slippage,
+        source: costs.source,
+      };
+    }
+
+    function recommendedStrategy(timeframe, decision, indicators) {
+      const base = timeframe.style;
+      if (decision === "Wait") {
+        if (timeframe.id === "1D" && indicators.direction === "Buy") return `${base} / 様子見から買い`;
+        return `${base} / 様子見`;
+      }
+      if (timeframe.id === "1D" && decision === "Buy") return `${base} / 様子見から買い`;
+      return `${base} / ${decision === "Buy" ? "買い優先" : "売り優先"}`;
+    }
+
     function resolveExecutionCosts(symbol, execLogs) {
       const defaults = defaultExecutionCosts(symbol);
       if (!execLogs || !execLogs.length) {
@@ -1565,6 +1588,8 @@
         backtest,
         confidence,
         realValidated: market.primary.real && backtest.confidenceAllowed,
+        strategy: recommendedStrategy(timeframe, decision, indicators),
+        bidAsk: computeBidAsk(basePrice, symbol, execLogs),
       };
     }
 
@@ -1671,6 +1696,10 @@
               <div className="value">{formatPrice(analysis.basePrice, symbol)}</div>
             </div>
             <div className="pinned-item">
+              <div className="label">推奨戦略</div>
+              <div className="value gold">{analysis.strategy}</div>
+            </div>
+            <div className="pinned-item">
               <div className="label">信頼度</div>
               <div className="value">{analysis.confidence === null ? "未表示" : `${analysis.confidence.toFixed(1)}%`}</div>
             </div>
@@ -1730,6 +1759,7 @@
               <div className="table-wrap">
                 <table>
                   <tbody>
+                    <tr><th>推奨戦略</th><td>{analysis.strategy}</td></tr>
                     <tr><th>判定固定キー</th><td>{analysis.seedKey}</td></tr>
                     <tr><th>画像Hash</th><td>{analysis.imageHash}</td></tr>
                     <tr><th>テクニカル分析</th><td>MA20 {formatPrice(indicators.sma20, symbol)} / MA50 {formatPrice(indicators.sma50, symbol)} / MA200 {formatPrice(indicators.sma200, symbol)}。方向スコア {indicators.directionScore.toFixed(2)}</td></tr>
@@ -1859,8 +1889,12 @@
           </div>
           <div className="grid three">
             <Metric title="疑似ライブ価格" value={formatPrice(livePrice, symbol)} tone="gold" sub="画面表示用のみ。AI画像分析判定には未使用。" />
+            <Metric title="売買価格（Bid / Ask）" value={`${formatPrice(analysis.bidAsk.bid, symbol)} / ${formatPrice(analysis.bidAsk.ask, symbol)}`} sub={`スプレッド ${formatPrice(analysis.bidAsk.spread, symbol)}（${analysis.bidAsk.source}）`} />
             <Metric title="取得ソース" value={market.primary.source} sub={`${market.primary.real ? "実OHLCV" : "モック表示中"} / 更新 ${formatDateTime(market.primary.lastUpdatedAt)}`} />
+          </div>
+          <div className="grid two">
             <Metric title="経済指標フィルター" value={analysis.economic.active ? "発動中" : "非発動"} tone={analysis.economic.active ? "danger" : "good"} sub={analysis.economic.active ? analysis.economic.reason : `${analysis.economic.source}${analysis.economic.apiConnected ? " / API接続済み" : ""}`} />
+            <Metric title="MTF整合" value={`上位 ${analysis.higherIndicators.direction} / 下位 ${analysis.lowerIndicators.direction}`} sub={analysis.market.primary.real ? "実データによる方向判定" : "モックデータでの参考表示"} />
           </div>
           <Report analysis={analysis} />
           <div className="small">詳細レポートは各セクションをタップして展開できます。重要項目は上部に固定表示されます。</div>
