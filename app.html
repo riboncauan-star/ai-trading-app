@@ -267,12 +267,12 @@
     const { useEffect, useMemo, useRef, useState } = React;
 
     const TIMEFRAMES = [
-      { id: "1M", label: "月足", interval: "1M", yahoo: "1mo", range: "10y", style: "長期投資" },
-      { id: "1W", label: "週足", interval: "1w", yahoo: "1wk", range: "5y", style: "スイング投資" },
-      { id: "1D", label: "日足", interval: "1d", yahoo: "1d", range: "2y", style: "ポジショントレード" },
-      { id: "4H", label: "4時間足", interval: "4h", yahoo: "1h", range: "90d", style: "短期スイング" },
-      { id: "1H", label: "1時間足", interval: "1h", yahoo: "1h", range: "60d", style: "デイトレード" },
-      { id: "15M", label: "15分足", interval: "15m", yahoo: "15m", range: "30d", style: "スキャルピング" },
+      { id: "1M", label: "月足", interval: "1M", brokerInterval: "1mo", mt5Interval: "MN1", yahoo: "1mo", range: "10y", style: "長期投資" },
+      { id: "1W", label: "週足", interval: "1w", brokerInterval: "1w", mt5Interval: "W1", yahoo: "1wk", range: "5y", style: "スイング投資" },
+      { id: "1D", label: "日足", interval: "1d", brokerInterval: "1d", mt5Interval: "D1", yahoo: "1d", range: "2y", style: "ポジショントレード" },
+      { id: "4H", label: "4時間足", interval: "4h", brokerInterval: "4h", mt5Interval: "H4", yahoo: "1h", range: "90d", style: "短期スイング" },
+      { id: "1H", label: "1時間足", interval: "1h", brokerInterval: "1h", mt5Interval: "H1", yahoo: "1h", range: "60d", style: "デイトレード" },
+      { id: "15M", label: "15分足", interval: "15m", brokerInterval: "15m", mt5Interval: "M15", yahoo: "15m", range: "30d", style: "スキャルピング" },
     ];
 
     const SYMBOLS = [
@@ -297,6 +297,7 @@
 - 経済指標接近時は Wait 固定
 - エントリー表示には必ず損切り価格と無効化条件を併記
 - 接続設定: MARKET_DATA_PROXY_URL / BROKER_API_BASE_URL / MT5_BRIDGE_URL
+- OHLCVパスは {symbol} / {timeframe} / {interval} / {limit} / {count} のテンプレート指定に対応
 - APIキーはReactへ渡さず、Broker APIプロキシまたはMT5 Bridge側の環境変数で管理`;
 
     function clamp(value, min, max) {
@@ -407,8 +408,39 @@
       return [];
     }
 
+    function findColumnarCandles(payload, depth) {
+      if (!payload || depth > 4 || Array.isArray(payload)) return [];
+      const timeValues = firstDefined(payload, ["time", "times", "timestamp", "timestamps", "datetime", "datetimes", "date", "dates", "t"]);
+      const openValues = firstDefined(payload, ["open", "opens", "o", "Open"]);
+      const highValues = firstDefined(payload, ["high", "highs", "h", "High"]);
+      const lowValues = firstDefined(payload, ["low", "lows", "l", "Low"]);
+      const closeValues = firstDefined(payload, ["close", "closes", "c", "Close"]);
+      if (Array.isArray(openValues) && Array.isArray(highValues) && Array.isArray(lowValues) && Array.isArray(closeValues)) {
+        const count = Math.min(openValues.length, highValues.length, lowValues.length, closeValues.length);
+        const rows = [];
+        const volumeValues = firstDefined(payload, ["volume", "volumes", "tick_volume", "tick_volumes", "real_volume", "real_volumes", "v", "Volume"]);
+        for (let i = 0; i < count; i += 1) {
+          rows.push({
+            time: Array.isArray(timeValues) ? timeValues[i] : i,
+            open: openValues[i],
+            high: highValues[i],
+            low: lowValues[i],
+            close: closeValues[i],
+            volume: Array.isArray(volumeValues) ? volumeValues[i] : 0,
+          });
+        }
+        return rows;
+      }
+      const keys = ["candles", "data", "result", "results", "rates", "bars", "ohlcv", "prices", "quotes", "history"];
+      for (let i = 0; i < keys.length; i += 1) {
+        const rows = findColumnarCandles(payload[keys[i]], depth + 1);
+        if (rows.length) return rows;
+      }
+      return [];
+    }
+
     function mapConfiguredCandles(payload) {
-      const rows = findCandleRows(payload, 0);
+      const rows = findCandleRows(payload, 0).concat(findColumnarCandles(payload, 0));
       const mapped = rows.map((row, index) => {
         if (Array.isArray(row)) {
           return {
@@ -444,12 +476,70 @@
       return deduped;
     }
 
+    const OHLCV_CLIENTS = {
+      proxy: {
+        name: "Market Data Proxy",
+        baseUrlKey: "marketDataProxyUrl",
+        pathKey: "marketDataProxyPath",
+        defaultPath: "/ohlcv",
+        buildParams: function buildParams(symbol, timeframe, limit) {
+          return {
+            symbol: symbol.id,
+            ticker: symbol.id,
+            timeframe: timeframe.id,
+            tf: timeframe.id,
+            interval: timeframe.interval,
+            count: String(limit),
+            limit: String(limit),
+          };
+        },
+      },
+      broker: {
+        name: "Broker API",
+        baseUrlKey: "brokerApiBaseUrl",
+        pathKey: "brokerApiPath",
+        defaultPath: "/ohlcv",
+        buildParams: function buildParams(symbol, timeframe, limit) {
+          return {
+            symbol: symbol.id,
+            ticker: symbol.id,
+            timeframe: timeframe.id,
+            interval: timeframe.brokerInterval || timeframe.interval,
+            granularity: timeframe.brokerInterval || timeframe.interval,
+            count: String(limit),
+            limit: String(limit),
+          };
+        },
+      },
+      mt5: {
+        name: "MT5 Bridge",
+        baseUrlKey: "mt5BridgeUrl",
+        pathKey: "mt5BridgePath",
+        defaultPath: "/ohlcv",
+        buildParams: function buildParams(symbol, timeframe, limit) {
+          return {
+            symbol: symbol.id,
+            ticker: symbol.id,
+            timeframe: timeframe.mt5Interval,
+            tf: timeframe.mt5Interval,
+            interval: timeframe.mt5Interval,
+            mt5_timeframe: timeframe.mt5Interval,
+            count: String(limit),
+            limit: String(limit),
+          };
+        },
+      },
+    };
+
     function configuredSources() {
-      return [
-        { name: "Market Data Proxy", baseUrl: APP_CONFIG.marketDataProxyUrl, path: APP_CONFIG.marketDataProxyPath || "/ohlcv" },
-        { name: "Broker API", baseUrl: APP_CONFIG.brokerApiBaseUrl, path: APP_CONFIG.brokerApiPath || "/ohlcv" },
-        { name: "MT5 Bridge", baseUrl: APP_CONFIG.mt5BridgeUrl, path: APP_CONFIG.mt5BridgePath || "/ohlcv" },
-      ];
+      return ["proxy", "broker", "mt5"].map((key) => {
+        const client = OHLCV_CLIENTS[key];
+        return Object.assign({}, client, {
+          key,
+          baseUrl: APP_CONFIG[client.baseUrlKey],
+          path: APP_CONFIG[client.pathKey] || client.defaultPath,
+        });
+      });
     }
 
     function safeEndpointLabel(urlText) {
@@ -461,26 +551,34 @@
       }
     }
 
+    function templateValue(value, params) {
+      let output = String(value || "");
+      Object.keys(params).forEach((key) => {
+        output = output.split(`{${key}}`).join(encodeURIComponent(params[key]));
+      });
+      return output;
+    }
+
     function buildOhlcvUrl(source, symbol, timeframe, limit) {
       const base = String(source.baseUrl || "").replace(/\/$/, "");
       const path = String(source.path || "/ohlcv");
-      const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+      const params = source.buildParams(symbol, timeframe, limit);
+      const templatedPath = templateValue(path, params);
+      const normalizedPath = templatedPath.startsWith("/") ? templatedPath : `/${templatedPath}`;
       const url = new URL(`${base}${normalizedPath}`, window.location.origin);
-      url.searchParams.set("symbol", symbol.id);
-      url.searchParams.set("ticker", symbol.id);
-      url.searchParams.set("timeframe", timeframe.id);
-      url.searchParams.set("tf", timeframe.id);
-      url.searchParams.set("interval", timeframe.interval);
-      url.searchParams.set("limit", String(limit));
+      Object.keys(params).forEach((key) => {
+        if (!url.searchParams.has(key)) url.searchParams.set(key, params[key]);
+      });
       return url.toString();
     }
 
     function buildAttempt(source, status, message, extra) {
+      const previewTimeframe = { id: "TF", interval: "INTERVAL", brokerInterval: "BROKER_TF", mt5Interval: "MT5_TF" };
       return Object.assign({
         name: source.name,
         status,
         message,
-        endpoint: source.baseUrl ? safeEndpointLabel(buildOhlcvUrl(source, { id: "SYMBOL" }, { id: "TF", interval: "INTERVAL" }, 0)) : "-",
+        endpoint: source.baseUrl ? safeEndpointLabel(buildOhlcvUrl(source, { id: "SYMBOL" }, previewTimeframe, 0)) : "-",
         records: 0,
         lastCandleAt: null,
         durationMs: 0,
@@ -1363,7 +1461,10 @@
                   <tr><th>Market Data Proxy</th><td>MARKET_DATA_PROXY_URL / MARKET_DATA_PROXY_PATH</td></tr>
                   <tr><th>Broker API</th><td>BROKER_API_BASE_URL / BROKER_API_OHLCV_PATH</td></tr>
                   <tr><th>MT5 Bridge</th><td>MT5_BRIDGE_URL / MT5_BRIDGE_OHLCV_PATH</td></tr>
+                  <tr><th>URLテンプレート</th><td>例: /rates/{symbol}/{timeframe}?count={limit}。未指定時は /ohlcv?symbol=...&timeframe=...&limit=... を送信</td></tr>
+                  <tr><th>時間足指定</th><td>Broker: 15m/1h/4h/1d/1w/1mo、MT5: M15/H1/H4/D1/W1/MN1 を自動送信</td></tr>
                   <tr><th>期待レスポンス</th><td>candles/data/results/rates/bars/ohlcv の配列、または [time, open, high, low, close, volume] 配列形式</td></tr>
+                  <tr><th>列配列形式</th><td>time/open/high/low/close/volume がそれぞれ配列で返る形式にも対応</td></tr>
                 </tbody>
               </table>
             </div>
