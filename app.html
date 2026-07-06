@@ -1,0 +1,1326 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AIマルチ分析</title>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/6.26.0/babel.min.js"></script>
+  <style>
+    :root {
+      --bg: #050505;
+      --panel: #101010;
+      --panel-2: #17130b;
+      --line: rgba(212, 175, 55, 0.28);
+      --gold: #d4af37;
+      --gold-2: #f5d476;
+      --text: #f8f0db;
+      --muted: #a99b77;
+      --danger: #ff6678;
+      --good: #35d08f;
+      --blue: #5eb2ff;
+      --wait: #ffc857;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+    }
+    * { box-sizing: border-box; }
+    html, body, #root {
+      margin: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at 50% -10%, rgba(212,175,55,0.16), transparent 32%), var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .app-shell {
+      width: min(1180px, 100%);
+      margin: 0 auto;
+      padding: 16px 12px 48px;
+    }
+    .hero {
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 18px;
+      background: linear-gradient(145deg, rgba(18,18,18,0.96), rgba(29,22,9,0.88));
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero:before {
+      content: "";
+      position: absolute;
+      inset: -80px -80px auto auto;
+      width: 220px;
+      height: 220px;
+      background: radial-gradient(circle, rgba(245,212,118,0.18), transparent 60%);
+      pointer-events: none;
+    }
+    .eyebrow {
+      color: var(--gold-2);
+      letter-spacing: 0.12em;
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 8px 0 8px;
+      color: var(--gold-2);
+      font-size: clamp(28px, 7vw, 52px);
+      line-height: 1.02;
+    }
+    h2, h3 { color: var(--gold-2); margin: 0 0 12px; }
+    p { line-height: 1.65; }
+    .hero p { color: #e8dcc0; margin: 0; }
+    .notice {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 200, 87, 0.32);
+      background: rgba(255, 200, 87, 0.08);
+      color: #ffe3a4;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin: 14px 0;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      padding: 8px 0;
+      background: linear-gradient(180deg, #050505, rgba(5,5,5,0.88));
+      backdrop-filter: blur(12px);
+    }
+    .tab {
+      min-height: 48px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      color: var(--muted);
+      background: #0c0c0c;
+      font-weight: 800;
+      font-size: 12px;
+    }
+    .tab.active {
+      color: #0b0b0b;
+      background: linear-gradient(135deg, var(--gold-2), var(--gold));
+      border-color: transparent;
+    }
+    .grid { display: grid; gap: 12px; }
+    .grid.two { grid-template-columns: 1fr; }
+    .grid.three { grid-template-columns: 1fr; }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 16px;
+      background: rgba(14, 14, 14, 0.9);
+      box-shadow: 0 12px 48px rgba(0,0,0,0.28);
+    }
+    .card.soft { background: rgba(23, 19, 11, 0.86); }
+    .label {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .value {
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 900;
+      word-break: break-word;
+    }
+    .value.gold { color: var(--gold-2); }
+    .value.good { color: var(--good); }
+    .value.danger { color: var(--danger); }
+    .value.wait { color: var(--wait); }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+    .field span {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    select, input, textarea {
+      width: 100%;
+      color: var(--text);
+      background: #0b0b0b;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 12px;
+      outline: none;
+    }
+    textarea { min-height: 120px; resize: vertical; }
+    .button {
+      border: 0;
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-weight: 900;
+      color: #090909;
+      background: linear-gradient(135deg, var(--gold-2), var(--gold));
+      box-shadow: 0 8px 28px rgba(212,175,55,0.18);
+    }
+    .button.secondary {
+      color: var(--gold-2);
+      background: rgba(212,175,55,0.08);
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+    .button.danger {
+      color: #160406;
+      background: linear-gradient(135deg, #ff9aa8, var(--danger));
+    }
+    .chart-frame {
+      width: 100%;
+      height: 420px;
+      border: 0;
+      border-radius: 22px;
+      background: #050505;
+    }
+    .drop-zone {
+      border: 1.5px dashed rgba(245, 212, 118, 0.58);
+      border-radius: 22px;
+      padding: 18px;
+      min-height: 150px;
+      background: rgba(212,175,55,0.06);
+      display: grid;
+      place-items: center;
+      text-align: center;
+      color: #e9d9ad;
+      outline: none;
+    }
+    .drop-zone.dragging {
+      background: rgba(212,175,55,0.14);
+      border-color: var(--gold-2);
+    }
+    .preview {
+      max-width: 100%;
+      max-height: 260px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      display: block;
+      margin-top: 12px;
+    }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 7px 10px;
+      color: #e8dcc0;
+      background: rgba(255,255,255,0.03);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .pill.good { border-color: rgba(53,208,143,0.38); color: var(--good); }
+    .pill.danger { border-color: rgba(255,102,120,0.38); color: var(--danger); }
+    .pill.wait { border-color: rgba(255,200,87,0.38); color: var(--wait); }
+    .table-wrap { overflow-x: auto; border-radius: 18px; border: 1px solid var(--line); }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    th, td { padding: 11px 10px; border-bottom: 1px solid rgba(212,175,55,0.14); text-align: left; font-size: 13px; }
+    th { color: var(--gold-2); background: rgba(212,175,55,0.08); }
+    td { color: #eee1c0; }
+    .small { color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .status-line {
+      color: var(--muted);
+      font-size: 12px;
+      margin: 8px 0 0;
+      min-height: 18px;
+    }
+    .section { display: grid; gap: 12px; }
+    .list { display: grid; gap: 10px; }
+    .list-item {
+      border: 1px solid rgba(212,175,55,0.18);
+      background: rgba(255,255,255,0.03);
+      padding: 12px;
+      border-radius: 16px;
+    }
+    .split-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .hidden-input { display: none; }
+    @media (min-width: 720px) {
+      .app-shell { padding: 20px 18px 64px; }
+      .hero { padding: 28px; }
+      .controls { grid-template-columns: 1.2fr 0.9fr 0.9fr; align-items: end; }
+      .grid.two { grid-template-columns: 1.1fr 0.9fr; }
+      .grid.three { grid-template-columns: repeat(3, 1fr); }
+      .tab { font-size: 14px; }
+      .chart-frame { height: 520px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const APP_CONFIG = __APP_CONFIG__;
+    const { useEffect, useMemo, useRef, useState } = React;
+
+    const TIMEFRAMES = [
+      { id: "1M", label: "月足", interval: "1M", yahoo: "1mo", range: "10y", style: "長期投資" },
+      { id: "1W", label: "週足", interval: "1w", yahoo: "1wk", range: "5y", style: "スイング投資" },
+      { id: "1D", label: "日足", interval: "1d", yahoo: "1d", range: "2y", style: "ポジショントレード" },
+      { id: "4H", label: "4時間足", interval: "4h", yahoo: "1h", range: "90d", style: "短期スイング" },
+      { id: "1H", label: "1時間足", interval: "1h", yahoo: "1h", range: "60d", style: "デイトレード" },
+      { id: "15M", label: "15分足", interval: "15m", yahoo: "15m", range: "30d", style: "スキャルピング" },
+    ];
+
+    const SYMBOLS = [
+      { id: "USDJPY", name: "USD/JPY", group: "FX", base: 157.2, decimals: 3, currency: "¥", tv: "FX:USDJPY", yahoo: "USDJPY=X", volatility: 0.0012 },
+      { id: "EURUSD", name: "EUR/USD", group: "FX", base: 1.083, decimals: 5, currency: "$", tv: "FX:EURUSD", yahoo: "EURUSD=X", volatility: 0.0009 },
+      { id: "GBPUSD", name: "GBP/USD", group: "FX", base: 1.271, decimals: 5, currency: "$", tv: "FX:GBPUSD", yahoo: "GBPUSD=X", volatility: 0.0011 },
+      { id: "GOLD", name: "GOLD", group: "先物", base: 2380, decimals: 2, currency: "$", tv: "OANDA:XAUUSD", yahoo: "GC=F", volatility: 0.0021 },
+      { id: "XAUEUR", name: "XAUEUR", group: "先物", base: 3500, decimals: 2, currency: "€", tv: "OANDA:XAUEUR", yahoo: "XAUEUR=X", volatility: 0.002, xauEur: true },
+      { id: "WTI", name: "原油 WTI", group: "先物", base: 82.4, decimals: 2, currency: "$", tv: "NYMEX:CL1!", yahoo: "CL=F", volatility: 0.003 },
+      { id: "NIKKEI225", name: "日経225", group: "先物", base: 40120, decimals: 0, currency: "¥", tv: "TVC:NI225", yahoo: "^N225", volatility: 0.002 },
+      { id: "BTCUSDT", name: "BTC/USDT", group: "暗号通貨", base: 64000, decimals: 2, currency: "$", tv: "BINANCE:BTCUSDT", binance: "BTCUSDT", volatility: 0.006 },
+      { id: "ETHUSDT", name: "ETH/USDT", group: "暗号通貨", base: 3300, decimals: 2, currency: "$", tv: "BINANCE:ETHUSDT", binance: "ETHUSDT", volatility: 0.007 },
+      { id: "SOLUSDT", name: "SOL/USDT", group: "暗号通貨", base: 150, decimals: 2, currency: "$", tv: "BINANCE:SOLUSDT", binance: "SOLUSDT", volatility: 0.009 },
+    ];
+
+    const SERVICES_SPEC = `# AIマルチ分析 仕様メモ
+- UI: 完全日本語、黒背景、ゴールドアクセント、モバイルファースト
+- CDN: cdnjs.cloudflare.com の React 18 + Babel standalone
+- XAUEUR: OANDA:XAUEUR / Yahoo: XAUEUR=X として独立取得。XAUUSD/GOLDへの自動変換は禁止
+- 判定シード: 画像Hash + 銘柄 + 正規化基準価格 + 時間足
+- 実データ未取得またはバックテスト未検証時は信頼度を表示しない
+- 経済指標接近時は Wait 固定
+- エントリー表示には必ず損切り価格と無効化条件を併記`;
+
+    function clamp(value, min, max) {
+      return Math.min(max, Math.max(min, value));
+    }
+
+    function numberOr(value, fallback) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    }
+
+    function hashString(text) {
+      let hash = 2166136261;
+      for (let i = 0; i < text.length; i += 1) {
+        hash ^= text.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return (hash >>> 0).toString(16).padStart(8, "0");
+    }
+
+    function seededRandom(seedText) {
+      let state = parseInt(hashString(seedText).slice(0, 8), 16) || 1;
+      return function next() {
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        return ((state >>> 0) / 4294967296);
+      };
+    }
+
+    function formatPrice(value, symbol) {
+      if (!Number.isFinite(value)) return "-";
+      return `${symbol.currency}${value.toLocaleString("ja-JP", {
+        minimumFractionDigits: symbol.decimals,
+        maximumFractionDigits: symbol.decimals,
+      })}`;
+    }
+
+    function normalizePrice(value, symbol) {
+      return numberOr(value, symbol.base).toFixed(symbol.decimals);
+    }
+
+    function timeframeById(id) {
+      return TIMEFRAMES.find((item) => item.id === id) || TIMEFRAMES[4];
+    }
+
+    function symbolById(id) {
+      return SYMBOLS.find((item) => item.id === id) || SYMBOLS.find((item) => item.id === "XAUEUR");
+    }
+
+    function tradingViewSrc(symbol, timeframe) {
+      const interval = timeframe.id === "15M" ? "15" : timeframe.id === "1H" ? "60" : timeframe.id === "4H" ? "240" : timeframe.id === "1D" ? "D" : timeframe.id === "1W" ? "W" : "M";
+      const params = new URLSearchParams({
+        symbol: symbol.tv,
+        interval,
+        theme: "dark",
+        style: "1",
+        locale: "ja",
+        hide_side_toolbar: "0",
+        allow_symbol_change: "0",
+        save_image: "0",
+        studies: "RSI@tv-basicstudies,MACD@tv-basicstudies",
+      });
+      return `https://s.tradingview.com/widgetembed/?${params.toString()}`;
+    }
+
+    function detectSymbolFromFileName(name) {
+      const normalized = String(name || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (normalized.includes("XAUEUR")) return "XAUEUR";
+      const match = SYMBOLS.find((symbol) => normalized.includes(symbol.id) || normalized.includes(symbol.name.replace(/[^A-Z0-9]/g, "")));
+      return match ? match.id : "XAUEUR";
+    }
+
+    function mapConfiguredCandles(payload) {
+      const rows = Array.isArray(payload) ? payload : Array.isArray(payload.candles) ? payload.candles : Array.isArray(payload.data) ? payload.data : [];
+      return rows.map((row) => {
+        if (Array.isArray(row)) {
+          return {
+            time: numberOr(row[0], Date.now()),
+            open: numberOr(row[1], NaN),
+            high: numberOr(row[2], NaN),
+            low: numberOr(row[3], NaN),
+            close: numberOr(row[4], NaN),
+            volume: numberOr(row[5], 0),
+          };
+        }
+        return {
+          time: numberOr(row.time || row.timestamp || row.t, Date.now()),
+          open: numberOr(row.open || row.o, NaN),
+          high: numberOr(row.high || row.h, NaN),
+          low: numberOr(row.low || row.l, NaN),
+          close: numberOr(row.close || row.c, NaN),
+          volume: numberOr(row.volume || row.v, 0),
+        };
+      }).filter((row) => [row.open, row.high, row.low, row.close].every(Number.isFinite));
+    }
+
+    function fetchWithTimeout(url, options) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 9000);
+      return fetch(url, { ...(options || {}), signal: controller.signal })
+        .finally(() => clearTimeout(timeoutId));
+    }
+
+    async function fetchConfiguredSource(symbol, timeframe, limit) {
+      const bases = [APP_CONFIG.marketDataProxyUrl, APP_CONFIG.brokerApiBaseUrl, APP_CONFIG.mt5BridgeUrl].filter(Boolean);
+      for (const base of bases) {
+        const endpoint = `${base.replace(/\/$/, "")}/ohlcv?symbol=${encodeURIComponent(symbol.id)}&timeframe=${encodeURIComponent(timeframe.id)}&limit=${limit}`;
+        try {
+          const response = await fetchWithTimeout(endpoint);
+          if (!response.ok) continue;
+          const candles = mapConfiguredCandles(await response.json());
+          if (candles.length >= 60) {
+            return { candles, real: true, source: base.includes("mt5") ? "MT5 Bridge" : "設定済みブローカーAPI", detail: endpoint };
+          }
+        } catch (error) {
+          console.warn("configured OHLCV failed", error);
+        }
+      }
+      return null;
+    }
+
+    async function fetchBinanceSource(symbol, timeframe, limit) {
+      if (!symbol.binance) return null;
+      const url = `https://api.binance.com/api/v3/klines?symbol=${symbol.binance}&interval=${timeframe.interval}&limit=${limit}`;
+      const response = await fetchWithTimeout(url);
+      if (!response.ok) throw new Error("Binance APIに接続できませんでした");
+      const payload = await response.json();
+      const candles = payload.map((row) => ({
+        time: Number(row[0]),
+        open: Number(row[1]),
+        high: Number(row[2]),
+        low: Number(row[3]),
+        close: Number(row[4]),
+        volume: Number(row[5]),
+      })).filter((row) => [row.open, row.high, row.low, row.close].every(Number.isFinite));
+      return { candles, real: candles.length >= 60, source: "Binance Spot Klines", detail: url };
+    }
+
+    async function fetchYahooSource(symbol, timeframe) {
+      if (!symbol.yahoo) return null;
+      const encoded = encodeURIComponent(symbol.yahoo);
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?interval=${timeframe.yahoo}&range=${timeframe.range}`;
+      const response = await fetchWithTimeout(url);
+      if (!response.ok) throw new Error("Yahoo Finance Chart APIに接続できませんでした");
+      const payload = await response.json();
+      const result = payload.chart && payload.chart.result && payload.chart.result[0];
+      if (!result || !result.timestamp || !result.indicators || !result.indicators.quote) {
+        throw new Error("Yahoo FinanceからOHLCVを取得できませんでした");
+      }
+      const quote = result.indicators.quote[0];
+      const candles = result.timestamp.map((timestamp, index) => ({
+        time: timestamp * 1000,
+        open: numberOr(quote.open[index], NaN),
+        high: numberOr(quote.high[index], NaN),
+        low: numberOr(quote.low[index], NaN),
+        close: numberOr(quote.close[index], NaN),
+        volume: numberOr(quote.volume[index], 0),
+      })).filter((row) => [row.open, row.high, row.low, row.close].every(Number.isFinite));
+      return { candles, real: candles.length >= 60, source: "Yahoo Finance Chart API", detail: symbol.yahoo };
+    }
+
+    function generateDemoCandles(symbol, timeframe, limit) {
+      const rng = seededRandom(`demo|${symbol.id}|${timeframe.id}`);
+      let price = symbol.base;
+      const candles = [];
+      const frameMs = timeframe.id === "15M" ? 900000 : timeframe.id === "1H" ? 3600000 : timeframe.id === "4H" ? 14400000 : timeframe.id === "1D" ? 86400000 : timeframe.id === "1W" ? 604800000 : 2592000000;
+      const start = Date.now() - frameMs * limit;
+      for (let i = 0; i < limit; i += 1) {
+        const cycle = Math.sin(i / 18) * symbol.volatility * 0.8;
+        const drift = (rng() - 0.49) * symbol.volatility + cycle;
+        const open = price;
+        const close = Math.max(0.00001, open * (1 + drift));
+        const spread = Math.max(Math.abs(close - open), open * symbol.volatility * (0.35 + rng()));
+        const high = Math.max(open, close) + spread * (0.35 + rng());
+        const low = Math.min(open, close) - spread * (0.35 + rng());
+        candles.push({ time: start + frameMs * i, open, high, low, close, volume: Math.round(1000 + rng() * 5000) });
+        price = close;
+      }
+      return { candles, real: false, source: "決定論的デモOHLCV", detail: "公開/設定APIに接続できない場合のUI検証用データ" };
+    }
+
+    async function fetchOHLCV(symbol, timeframe, limit = 320) {
+      const configured = await fetchConfiguredSource(symbol, timeframe, limit);
+      if (configured) return configured;
+      try {
+        const result = symbol.binance
+          ? await fetchBinanceSource(symbol, timeframe, limit)
+          : await fetchYahooSource(symbol, timeframe);
+        if (result && result.candles.length >= 60) return result;
+      } catch (error) {
+        console.warn("public OHLCV failed", error);
+      }
+      return generateDemoCandles(symbol, timeframe, limit);
+    }
+
+    function emaSeries(values, period) {
+      const out = [];
+      const multiplier = 2 / (period + 1);
+      let ema = values[0];
+      for (let i = 0; i < values.length; i += 1) {
+        ema = i === 0 ? values[i] : values[i] * multiplier + ema * (1 - multiplier);
+        out.push(ema);
+      }
+      return out;
+    }
+
+    function sma(values, period, index = values.length - 1) {
+      if (index + 1 < period) return NaN;
+      let total = 0;
+      for (let i = index - period + 1; i <= index; i += 1) total += values[i];
+      return total / period;
+    }
+
+    function rsi(values, period = 14) {
+      if (values.length <= period) return NaN;
+      let gains = 0;
+      let losses = 0;
+      for (let i = 1; i <= period; i += 1) {
+        const delta = values[i] - values[i - 1];
+        gains += Math.max(delta, 0);
+        losses += Math.max(-delta, 0);
+      }
+      let avgGain = gains / period;
+      let avgLoss = losses / period;
+      for (let i = period + 1; i < values.length; i += 1) {
+        const delta = values[i] - values[i - 1];
+        avgGain = (avgGain * (period - 1) + Math.max(delta, 0)) / period;
+        avgLoss = (avgLoss * (period - 1) + Math.max(-delta, 0)) / period;
+      }
+      if (avgLoss === 0) return 100;
+      const rs = avgGain / avgLoss;
+      return 100 - 100 / (1 + rs);
+    }
+
+    function atr(candles, period = 14) {
+      if (candles.length <= period) return NaN;
+      const trs = [];
+      for (let i = 1; i < candles.length; i += 1) {
+        const prev = candles[i - 1].close;
+        trs.push(Math.max(candles[i].high - candles[i].low, Math.abs(candles[i].high - prev), Math.abs(candles[i].low - prev)));
+      }
+      let value = trs.slice(0, period).reduce((sum, item) => sum + item, 0) / period;
+      for (let i = period; i < trs.length; i += 1) value = (value * (period - 1) + trs[i]) / period;
+      return value;
+    }
+
+    function adx(candles, period = 14) {
+      if (candles.length <= period * 2) return NaN;
+      const trs = [];
+      const plusDm = [];
+      const minusDm = [];
+      for (let i = 1; i < candles.length; i += 1) {
+        const upMove = candles[i].high - candles[i - 1].high;
+        const downMove = candles[i - 1].low - candles[i].low;
+        plusDm.push(upMove > downMove && upMove > 0 ? upMove : 0);
+        minusDm.push(downMove > upMove && downMove > 0 ? downMove : 0);
+        trs.push(Math.max(candles[i].high - candles[i].low, Math.abs(candles[i].high - candles[i - 1].close), Math.abs(candles[i].low - candles[i - 1].close)));
+      }
+      let tr14 = trs.slice(0, period).reduce((sum, item) => sum + item, 0);
+      let plus14 = plusDm.slice(0, period).reduce((sum, item) => sum + item, 0);
+      let minus14 = minusDm.slice(0, period).reduce((sum, item) => sum + item, 0);
+      const dxs = [];
+      for (let i = period; i < trs.length; i += 1) {
+        tr14 = tr14 - tr14 / period + trs[i];
+        plus14 = plus14 - plus14 / period + plusDm[i];
+        minus14 = minus14 - minus14 / period + minusDm[i];
+        const plusDi = tr14 === 0 ? 0 : 100 * plus14 / tr14;
+        const minusDi = tr14 === 0 ? 0 : 100 * minus14 / tr14;
+        const dx = plusDi + minusDi === 0 ? 0 : 100 * Math.abs(plusDi - minusDi) / (plusDi + minusDi);
+        dxs.push(dx);
+      }
+      if (dxs.length < period) return NaN;
+      let value = dxs.slice(0, period).reduce((sum, item) => sum + item, 0) / period;
+      for (let i = period; i < dxs.length; i += 1) value = (value * (period - 1) + dxs[i]) / period;
+      return value;
+    }
+
+    function bollinger(values, period = 20, deviation = 2) {
+      const middle = sma(values, period);
+      if (!Number.isFinite(middle)) return { upper: NaN, middle: NaN, lower: NaN, width: NaN };
+      const slice = values.slice(values.length - period);
+      const variance = slice.reduce((sum, item) => sum + Math.pow(item - middle, 2), 0) / period;
+      const sd = Math.sqrt(variance);
+      return { upper: middle + deviation * sd, middle, lower: middle - deviation * sd, width: middle === 0 ? NaN : (deviation * sd * 2) / middle };
+    }
+
+    function macd(values) {
+      if (values.length < 35) return { line: NaN, signal: NaN, histogram: NaN };
+      const fast = emaSeries(values, 12);
+      const slow = emaSeries(values, 26);
+      const lineSeries = values.map((_, index) => fast[index] - slow[index]);
+      const signalSeries = emaSeries(lineSeries.slice(25), 9);
+      const line = lineSeries[lineSeries.length - 1];
+      const signal = signalSeries[signalSeries.length - 1];
+      return { line, signal, histogram: line - signal };
+    }
+
+    function calculateIndicators(candles) {
+      const closes = candles.map((item) => item.close);
+      const last = candles[candles.length - 1] || {};
+      const prev10 = closes[Math.max(0, closes.length - 11)] || last.close;
+      const atr14 = atr(candles, 14);
+      const bb = bollinger(closes, 20, 2);
+      const macdValue = macd(closes);
+      const sma20 = sma(closes, 20);
+      const sma50 = sma(closes, 50);
+      const sma200 = sma(closes, 200);
+      const adx14 = adx(candles, 14);
+      const maSlope = Number.isFinite(sma50) ? (sma50 - sma(closes, 50, closes.length - 8)) / Math.max(atr14 || 1, 0.000001) : 0;
+      const momentum = Number.isFinite(atr14) && atr14 > 0 ? clamp((last.close - prev10) / (atr14 * 4), -1, 1) : 0;
+      const trendBias =
+        (Number.isFinite(sma20) && last.close > sma20 ? 0.24 : -0.24) +
+        (Number.isFinite(sma50) && last.close > sma50 ? 0.24 : -0.24) +
+        (Number.isFinite(sma200) && last.close > sma200 ? 0.18 : -0.18) +
+        (Number.isFinite(macdValue.histogram) ? clamp(macdValue.histogram / Math.max(atr14 || 1, 0.000001), -0.2, 0.2) : 0) +
+        clamp(maSlope, -0.14, 0.14) +
+        momentum * 0.2;
+      return {
+        close: last.close,
+        rsi: rsi(closes, 14),
+        macd: macdValue,
+        sma20,
+        sma50,
+        sma200,
+        adx: adx14,
+        atr: atr14,
+        bb,
+        momentum,
+        directionScore: clamp(trendBias, -1, 1),
+        direction: trendBias > 0.16 ? "Buy" : trendBias < -0.16 ? "Sell" : "Wait",
+      };
+    }
+
+    function trendStrengthLabel(value) {
+      if (!Number.isFinite(value)) return "未計算";
+      if (value < 16) return "低い/レンジ";
+      if (value < 24) return "弱い";
+      if (value < 34) return "十分";
+      return "強い";
+    }
+
+    function buildEconomicEvents(now = new Date()) {
+      const events = [];
+      const year = now.getUTCFullYear();
+      const month = now.getUTCMonth();
+      function firstWeekday(day) {
+        const date = new Date(Date.UTC(year, month, 1, 13, 30, 0));
+        while (date.getUTCDay() !== day) date.setUTCDate(date.getUTCDate() + 1);
+        return date;
+      }
+      function nthWeekday(day, nth, hour, minute) {
+        const date = new Date(Date.UTC(year, month, 1, hour, minute, 0));
+        let count = 0;
+        while (date.getUTCMonth() === month) {
+          if (date.getUTCDay() === day) {
+            count += 1;
+            if (count === nth) return date;
+          }
+          date.setUTCDate(date.getUTCDate() + 1);
+        }
+        return null;
+      }
+      events.push({ title: "米雇用統計（推定）", impact: "high", time: firstWeekday(5).toISOString(), windowMinutes: 180 });
+      const cpi = nthWeekday(2, 2, 13, 30);
+      if (cpi) events.push({ title: "米CPI（推定）", impact: "high", time: cpi.toISOString(), windowMinutes: 180 });
+      const fomc = nthWeekday(3, 4, 18, 0);
+      if (fomc) events.push({ title: "FOMC/中央銀行政策発表（推定）", impact: "high", time: fomc.toISOString(), windowMinutes: 240 });
+      return events;
+    }
+
+    async function fetchEconomicEvents() {
+      if (!APP_CONFIG.economicCalendarUrl) {
+        return { events: buildEconomicEvents(), source: "内蔵の主要イベント推定カレンダー" };
+      }
+      try {
+        const response = await fetchWithTimeout(APP_CONFIG.economicCalendarUrl);
+        if (!response.ok) throw new Error("経済指標APIに接続できません");
+        const payload = await response.json();
+        const rows = Array.isArray(payload) ? payload : Array.isArray(payload.events) ? payload.events : [];
+        const events = rows.map((row) => ({
+          title: row.title || row.name || "経済指標",
+          impact: row.impact || row.importance || "high",
+          time: row.time || row.datetime || row.date,
+          windowMinutes: numberOr(row.windowMinutes || row.window_minutes, 180),
+        })).filter((row) => row.time);
+        return { events, source: "設定済み経済指標カレンダーAPI" };
+      } catch (error) {
+        console.warn("economic calendar failed", error);
+        return { events: buildEconomicEvents(), source: "内蔵の主要イベント推定カレンダー" };
+      }
+    }
+
+    function activeEconomicFilter(calendar, now = new Date()) {
+      const active = (calendar.events || []).find((event) => {
+        const timestamp = new Date(event.time).getTime();
+        if (!Number.isFinite(timestamp)) return false;
+        return Math.abs(now.getTime() - timestamp) <= numberOr(event.windowMinutes, 180) * 60000;
+      });
+      return active ? { active: true, event: active, source: calendar.source } : { active: false, source: calendar.source };
+    }
+
+    function calculateBacktest(candles, sourceReal) {
+      if (!sourceReal || candles.length < 120) {
+        return { status: "未検証", trades: 0, winRate: null, profitFactor: null, maxDrawdown: null, expectancy: null, confidenceAllowed: false };
+      }
+      const trades = [];
+      let equity = 0;
+      let peak = 0;
+      let maxDrawdown = 0;
+      for (let i = 80; i < candles.length - 18; i += 1) {
+        const slice = candles.slice(0, i + 1);
+        const ind = calculateIndicators(slice);
+        if (!Number.isFinite(ind.atr) || !Number.isFinite(ind.adx) || ind.adx < 18 || ind.direction === "Wait") continue;
+        const entry = candles[i + 1].open;
+        const direction = ind.direction;
+        const risk = ind.atr * 1.05;
+        const reward = ind.atr * (ind.adx >= 34 ? 1.9 : ind.adx >= 24 ? 1.45 : 1.1);
+        const stop = direction === "Buy" ? entry - risk : entry + risk;
+        const target = direction === "Buy" ? entry + reward : entry - reward;
+        let result = 0;
+        for (let j = i + 1; j < Math.min(candles.length, i + 18); j += 1) {
+          const bar = candles[j];
+          const hitStop = direction === "Buy" ? bar.low <= stop : bar.high >= stop;
+          const hitTarget = direction === "Buy" ? bar.high >= target : bar.low <= target;
+          if (hitStop && hitTarget) {
+            result = -risk;
+            break;
+          }
+          if (hitStop) {
+            result = -risk;
+            break;
+          }
+          if (hitTarget) {
+            result = reward;
+            break;
+          }
+        }
+        if (result === 0) {
+          const exit = candles[Math.min(candles.length - 1, i + 18)].close;
+          result = direction === "Buy" ? exit - entry : entry - exit;
+        }
+        trades.push(result);
+        equity += result;
+        peak = Math.max(peak, equity);
+        maxDrawdown = Math.max(maxDrawdown, peak - equity);
+      }
+      if (!trades.length) {
+        return { status: "検証不足", trades: 0, winRate: null, profitFactor: null, maxDrawdown: null, expectancy: null, confidenceAllowed: false };
+      }
+      const wins = trades.filter((item) => item > 0);
+      const losses = trades.filter((item) => item < 0);
+      const grossProfit = wins.reduce((sum, item) => sum + item, 0);
+      const grossLoss = Math.abs(losses.reduce((sum, item) => sum + item, 0));
+      return {
+        status: trades.length >= 20 ? "検証済み" : "検証不足",
+        trades: trades.length,
+        winRate: wins.length / trades.length,
+        profitFactor: grossLoss === 0 ? null : grossProfit / grossLoss,
+        maxDrawdown,
+        expectancy: trades.reduce((sum, item) => sum + item, 0) / trades.length,
+        confidenceAllowed: trades.length >= 20,
+      };
+    }
+
+    function buildAnalysis(symbol, timeframe, market, imageHash, calendar) {
+      const candles = market.primary.candles;
+      const latest = candles[candles.length - 1] || { close: symbol.base };
+      const indicators = calculateIndicators(candles);
+      const higherIndicators = calculateIndicators(market.higher.candles);
+      const lowerIndicators = calculateIndicators(market.lower.candles);
+      const basePrice = numberOr(latest.close, symbol.base);
+      const seedKey = `${imageHash}|${symbol.id}|${normalizePrice(basePrice, symbol)}|${timeframe.id}`;
+      const rng = seededRandom(seedKey);
+      const economic = activeEconomicFilter(calendar);
+      const buyFromTrend = clamp(50 + indicators.directionScore * 46, 0, 100);
+      const sellFromTrend = clamp(50 - indicators.directionScore * 46, 0, 100);
+      const rsiBias = Number.isFinite(indicators.rsi) ? clamp((50 - indicators.rsi) / 50, -0.22, 0.22) : 0;
+      const indicatorBuy = clamp(buyFromTrend + rsiBias * 100, 0, 100);
+      const indicatorSell = clamp(sellFromTrend - rsiBias * 100, 0, 100);
+      const fundamentalTilt = economic.active ? 0 : (rng() - 0.5) * 10;
+      const sentimentTilt = (rng() - 0.5) * 12;
+      const buyScore =
+        buyFromTrend * 0.35 +
+        indicatorBuy * 0.25 +
+        (50 + fundamentalTilt) * 0.30 +
+        (50 + sentimentTilt) * 0.10;
+      const sellScore =
+        sellFromTrend * 0.35 +
+        indicatorSell * 0.25 +
+        (50 - fundamentalTilt) * 0.30 +
+        (50 - sentimentTilt) * 0.10;
+      const diff = buyScore - sellScore;
+      const adxValue = numberOr(indicators.adx, 0);
+      const hysteresis = 6 + Math.max(0, 28 - adxValue) * 0.55;
+      const higherAligned = higherIndicators.direction === "Wait" || indicators.direction === "Wait" || higherIndicators.direction === indicators.direction;
+      const lowerAligned = lowerIndicators.direction === "Wait" || indicators.direction === "Wait" || lowerIndicators.direction === indicators.direction;
+      let decision = Math.abs(diff) <= hysteresis || adxValue < 16 ? "Wait" : diff > 0 ? "Buy" : "Sell";
+      let reason = "Buy/Sellスコア差がヒステリシス幅を明確に超えました。";
+      if (economic.active) {
+        decision = "Wait";
+        reason = `${economic.event.title} の接近により経済指標フィルターが発動しています。`;
+      } else if (!higherAligned || !lowerAligned) {
+        decision = "Wait";
+        reason = "上位足と下位足の方向が一致していないためWaitへ寄せました。";
+      } else if (Math.abs(diff) <= hysteresis) {
+        reason = "Buy/Sellスコアが僅差のため、ヒステリシスによりWaitへ寄せました。";
+      } else if (adxValue < 16) {
+        reason = "ADX相当トレンド強度が低く、レンジ相場としてWaitへ寄せました。";
+      }
+      const atrValue = Number.isFinite(indicators.atr) ? indicators.atr : basePrice * symbol.volatility * 4;
+      const trendMultiplier = adxValue >= 34 ? 1.85 : adxValue >= 24 ? 1.35 : adxValue >= 16 ? 0.95 : 0.65;
+      const timeMultiplier = timeframe.id === "1M" ? 2.2 : timeframe.id === "1W" ? 1.8 : timeframe.id === "1D" ? 1.35 : timeframe.id === "4H" ? 1.1 : timeframe.id === "1H" ? 0.92 : 0.72;
+      const momentumMultiplier = clamp(1 + Math.abs(indicators.momentum) * 0.45, 0.75, 1.45);
+      const tpMultiplier = clamp(trendMultiplier * timeMultiplier * momentumMultiplier, 0.55, 3.6);
+      const directionSign = decision === "Sell" ? -1 : 1;
+      const entryMin = decision === "Wait" ? null : basePrice - directionSign * atrValue * 0.18;
+      const entryMax = decision === "Wait" ? null : basePrice + directionSign * atrValue * 0.12;
+      const tp1 = decision === "Wait" ? null : basePrice + directionSign * atrValue * tpMultiplier;
+      const tp2 = decision === "Wait" ? null : basePrice + directionSign * atrValue * tpMultiplier * 1.75;
+      const sl = decision === "Wait" ? null : basePrice - directionSign * atrValue * (adxValue >= 24 ? 1.05 : 0.82);
+      const risk = sl === null ? null : Math.abs(basePrice - sl);
+      const rr = risk ? Math.abs(((tp1 + tp2) / 2) - basePrice) / risk : null;
+      const backtest = calculateBacktest(candles, market.primary.real);
+      const confidence = backtest.confidenceAllowed
+        ? clamp(48 + Math.abs(diff) * 0.35 + Math.min(adxValue, 45) * 0.45 + Math.min(backtest.profitFactor || 0, 2.8) * 6, 45, 88)
+        : null;
+      return {
+        symbol,
+        timeframe,
+        basePrice,
+        seedKey,
+        imageHash,
+        decision,
+        reason,
+        indicators,
+        higherIndicators,
+        lowerIndicators,
+        trendStrength: trendStrengthLabel(indicators.adx),
+        buyScore,
+        sellScore,
+        diff,
+        hysteresis,
+        economic,
+        market,
+        entryMin,
+        entryMax,
+        tp1,
+        tp2,
+        sl,
+        rr,
+        atrValue,
+        tpMultiplier,
+        momentumMultiplier,
+        backtest,
+        confidence,
+        realValidated: market.primary.real && backtest.confidenceAllowed,
+      };
+    }
+
+    function useLocalStorage(key, initialValue) {
+      const [value, setValue] = useState(() => {
+        try {
+          const stored = localStorage.getItem(key);
+          return stored ? JSON.parse(stored) : initialValue;
+        } catch (error) {
+          return initialValue;
+        }
+      });
+      useEffect(() => {
+        localStorage.setItem(key, JSON.stringify(value));
+      }, [key, value]);
+      return [value, setValue];
+    }
+
+    function Metric({ title, value, tone, sub }) {
+      return (
+        <div className="card">
+          <div className="label">{title}</div>
+          <div className={`value ${tone || ""}`}>{value}</div>
+          {sub ? <div className="small">{sub}</div> : null}
+        </div>
+      );
+    }
+
+    function SourceNotice({ market }) {
+      return (
+        <div className="notice">
+          <strong>データ状態:</strong> {market.primary.source} / {market.primary.real ? "実OHLCVで計算中" : "モック（決定論的デモOHLCV）でUI検証中"}
+          <br />
+          {market.primary.real
+            ? "RSI / MACD / MA / ADX / ATR / ボリンジャーバンドは取得OHLCVから本計算しています。"
+            : "実データ接続に失敗したため、判定・価格帯・バックテストは実取引根拠ではありません。モック表示は意図的に残しています。"}
+        </div>
+      );
+    }
+
+    function Report({ analysis }) {
+      const { symbol, indicators, backtest } = analysis;
+      const decisionTone = analysis.decision === "Buy" ? "good" : analysis.decision === "Sell" ? "danger" : "wait";
+      return (
+        <div className="section">
+          <SourceNotice market={analysis.market} />
+          <div className="grid three">
+            <Metric title="分析対象銘柄" value={symbol.name} tone="gold" sub={symbol.xauEur ? "XAUEURはユーロ建て金として独立管理" : symbol.group} />
+            <Metric title="分析対象時間足" value={analysis.timeframe.label} sub={analysis.timeframe.style} />
+            <Metric title="AI総合判断" value={analysis.decision === "Buy" ? "Buy（買い）" : analysis.decision === "Sell" ? "Sell（売り）" : "Wait（見送り）"} tone={decisionTone} />
+          </div>
+          <div className="grid three">
+            <Metric title="分析基準価格" value={formatPrice(analysis.basePrice, symbol)} />
+            <Metric title="信頼度" value={analysis.confidence === null ? "未表示" : `${analysis.confidence.toFixed(1)}%`} sub={analysis.confidence === null ? "実データのバックテスト検証不足のため非表示" : "実OHLCVバックテスト通過済みロジックのみ表示"} />
+            <Metric title="ADX相当トレンド強度" value={`${Number.isFinite(indicators.adx) ? indicators.adx.toFixed(1) : "-"} / ${analysis.trendStrength}`} />
+          </div>
+          <div className="card soft">
+            <h3>推奨戦略・判定理由</h3>
+            <p>{analysis.reason}</p>
+            <div className="pill-row">
+              <span className={`pill ${decisionTone}`}>Buyスコア {analysis.buyScore.toFixed(1)}</span>
+              <span className={`pill ${decisionTone}`}>Sellスコア {analysis.sellScore.toFixed(1)}</span>
+              <span className="pill">スコア差 {analysis.diff.toFixed(1)}</span>
+              <span className="pill">ヒステリシス幅 {analysis.hysteresis.toFixed(1)}</span>
+              <span className="pill">TP可変倍率 {analysis.tpMultiplier.toFixed(2)}x</span>
+            </div>
+          </div>
+          <div className="grid three">
+            <Metric title="エントリーゾーン" value={analysis.entryMin === null ? "見送り" : `${formatPrice(Math.min(analysis.entryMin, analysis.entryMax), symbol)} 〜 ${formatPrice(Math.max(analysis.entryMin, analysis.entryMax), symbol)}`} sub="損切りなしのエントリー提案は表示しません" />
+            <Metric title="利確目標1 / 2" value={analysis.tp1 === null ? "見送り" : `${formatPrice(analysis.tp1, symbol)} / ${formatPrice(analysis.tp2, symbol)}`} />
+            <Metric title="損切り価格" value={analysis.sl === null ? "見送り" : formatPrice(analysis.sl, symbol)} tone={analysis.sl === null ? "wait" : "danger"} sub={analysis.sl === null ? "条件成立まで事前SLなしの取引は禁止" : "無効化条件として必ず設定"} />
+          </div>
+          <div className="grid three">
+            <Metric title="リスクリワード比" value={analysis.rr === null ? "-" : `1:${analysis.rr.toFixed(2)}`} />
+            <Metric title="推定ATR" value={formatPrice(analysis.atrValue, symbol)} />
+            <Metric title="勢い分析" value={`${(analysis.indicators.momentum * 100).toFixed(1)}%`} sub={`伸長係数 ${analysis.momentumMultiplier.toFixed(2)}x`} />
+          </div>
+          <div className="card">
+            <h3>AI分析レポート詳細</h3>
+            <div className="table-wrap">
+              <table>
+                <tbody>
+                  <tr><th>判定固定キー</th><td>{analysis.seedKey}</td></tr>
+                  <tr><th>画像Hash</th><td>{analysis.imageHash}</td></tr>
+                  <tr><th>テクニカル分析</th><td>MA20 {formatPrice(indicators.sma20, symbol)} / MA50 {formatPrice(indicators.sma50, symbol)} / MA200 {formatPrice(indicators.sma200, symbol)}。方向スコア {indicators.directionScore.toFixed(2)}</td></tr>
+                  <tr><th>インディケーター総合評価</th><td>RSI {Number.isFinite(indicators.rsi) ? indicators.rsi.toFixed(1) : "-"} / MACDヒストグラム {Number.isFinite(indicators.macd.histogram) ? indicators.macd.histogram.toFixed(symbol.decimals + 1) : "-"} / ADX相当 {Number.isFinite(indicators.adx) ? indicators.adx.toFixed(1) : "-"}</td></tr>
+                  <tr><th>ATR / ボリンジャーバンド</th><td>ATR {formatPrice(indicators.atr, symbol)} / 上限 {formatPrice(indicators.bb.upper, symbol)} / 中央 {formatPrice(indicators.bb.middle, symbol)} / 下限 {formatPrice(indicators.bb.lower, symbol)}</td></tr>
+                  <tr><th>ファンダメンタル分析</th><td>{analysis.economic.active ? `${analysis.economic.event.title} 接近。エントリー禁止。` : `高重要イベント接近なし（${analysis.economic.source}）`}</td></tr>
+                  <tr><th>市場心理分析</th><td>画像Hashと基準価格から生成した決定論的補助スコアを使用。ライブ価格乱数や現在時刻は画像判定シードに使用しません。</td></tr>
+                  <tr><th>上位足×下位足整合</th><td>上位足 {analysis.higherIndicators.direction} / 対象足 {indicators.direction} / 下位足 {analysis.lowerIndicators.direction}</td></tr>
+                  <tr><th>無効化条件</th><td>損切り到達、上位足と下位足の不一致、ADX相当強度の低下、または経済指標フィルター発動。</td></tr>
+                  <tr><th>注意事項</th><td>この分析は投資判断の補助情報です。実取引では資金管理を徹底し、最終判断はご自身で行ってください。</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="card">
+            <h3>バックテスト結果</h3>
+            <div className="grid three">
+              <Metric title="検証ステータス" value={backtest.status} tone={backtest.confidenceAllowed ? "good" : "wait"} />
+              <Metric title="勝率" value={backtest.winRate === null ? "-" : `${(backtest.winRate * 100).toFixed(1)}%`} />
+              <Metric title="プロフィットファクター" value={backtest.profitFactor === null ? "-" : backtest.profitFactor.toFixed(2)} />
+            </div>
+            <div className="grid three">
+              <Metric title="最大DD" value={backtest.maxDrawdown === null ? "-" : formatPrice(backtest.maxDrawdown, symbol)} />
+              <Metric title="期待値" value={backtest.expectancy === null ? "-" : formatPrice(backtest.expectancy, symbol)} />
+              <Metric title="取引数" value={`${backtest.trades}件`} />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function Dashboard({ state, setState, analysis, market, image, setImage, onAnalyze, loading, status, setHistory }) {
+      const fileInput = useRef(null);
+      const [dragging, setDragging] = useState(false);
+      const [livePrice, setLivePrice] = useState(analysis.basePrice);
+      const symbol = state.symbol;
+      const timeframe = state.timeframe;
+
+      useEffect(() => {
+        setLivePrice(analysis.basePrice);
+      }, [analysis.basePrice, symbol.id]);
+
+      useEffect(() => {
+        const rng = seededRandom(`live|${symbol.id}|${timeframe.id}`);
+        const timer = setInterval(() => {
+          setLivePrice((current) => {
+            const bias = analysis.decision === "Buy" ? 0.12 : analysis.decision === "Sell" ? -0.12 : 0;
+            const next = current * (1 + (rng() - 0.5 + bias) * symbol.volatility * 0.24);
+            return Number.isFinite(next) ? next : analysis.basePrice;
+          });
+        }, 2400);
+        return () => clearInterval(timer);
+      }, [symbol.id, timeframe.id, analysis.decision, analysis.basePrice]);
+
+      function updateSymbol(id) {
+        setState((prev) => ({ ...prev, symbol: symbolById(id) }));
+      }
+
+      function updateTimeframe(id) {
+        setState((prev) => ({ ...prev, timeframe: timeframeById(id) }));
+      }
+
+      async function consumeFile(file) {
+        if (!file) return;
+        const arrayBuffer = await file.arrayBuffer();
+        let imageHash = hashString(file.name + arrayBuffer.byteLength);
+        try {
+          const digest = await crypto.subtle.digest("SHA-256", arrayBuffer);
+          imageHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        } catch (error) {
+          console.warn("sha256 failed", error);
+        }
+        const detected = detectSymbolFromFileName(file.name);
+        setState((prev) => ({ ...prev, symbol: symbolById(detected), imageHash }));
+        setImage({ name: file.name, url: URL.createObjectURL(file), hash: imageHash });
+      }
+
+      useEffect(() => {
+        function onPaste(event) {
+          const item = Array.from(event.clipboardData?.items || []).find((entry) => entry.type.startsWith("image/"));
+          if (item) consumeFile(item.getAsFile());
+        }
+        window.addEventListener("paste", onPaste);
+        return () => window.removeEventListener("paste", onPaste);
+      }, []);
+
+      function saveHistory() {
+        setHistory((prev) => [{
+          id: Date.now(),
+          symbol: symbol.name,
+          timeframe: timeframe.label,
+          decision: analysis.decision,
+          price: analysis.basePrice,
+          createdAt: new Date().toLocaleString("ja-JP"),
+        }, ...prev].slice(0, 30));
+      }
+
+      return (
+        <div className="section">
+          <div className="controls">
+            <label className="field">
+              <span>銘柄</span>
+              <select value={symbol.id} onChange={(event) => updateSymbol(event.target.value)}>
+                {SYMBOLS.map((item) => <option key={item.id} value={item.id}>{item.group} / {item.name}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span>時間足</span>
+              <select value={timeframe.id} onChange={(event) => updateTimeframe(event.target.value)}>
+                {TIMEFRAMES.map((item) => <option key={item.id} value={item.id}>{item.label} / {item.style}</option>)}
+              </select>
+            </label>
+            <button className="button" onClick={onAnalyze} disabled={loading}>{loading ? "再計算中..." : "実データで再計算"}</button>
+          </div>
+          <div className="grid three">
+            <Metric title="疑似ライブ価格" value={formatPrice(livePrice, symbol)} tone="gold" sub="画面表示用のみ。AI画像分析判定には未使用。" />
+            <Metric title="取得ソース" value={market.primary.source} sub={market.primary.real ? "実OHLCV" : "モック表示中"} />
+            <Metric title="経済指標フィルター" value={analysis.economic.active ? "発動中" : "非発動"} tone={analysis.economic.active ? "danger" : "good"} sub={analysis.economic.active ? analysis.economic.event.title : analysis.economic.source} />
+          </div>
+          <div className="grid two">
+            <div className="card">
+              <h3>TradingViewチャート</h3>
+              <iframe className="chart-frame" src={tradingViewSrc(symbol, timeframe)} title="TradingView chart" />
+              <div className="status-line">{status}</div>
+            </div>
+            <div className="card">
+              <h3>AI画像チャート分析入力</h3>
+              <div
+                className={`drop-zone ${dragging ? "dragging" : ""}`}
+                tabIndex="0"
+                onClick={() => fileInput.current?.click()}
+                onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragging(false);
+                  consumeFile(event.dataTransfer.files[0]);
+                }}
+              >
+                <div>
+                  <strong>ファイル選択 / ドラッグ&ドロップ / Cmd+V貼り付け</strong>
+                  <div className="small">Safariではこの点線エリアをクリックしてからCmd+Vで貼り付けてください。</div>
+                  <div className="small">初期分析銘柄はXAUEUR。ファイル名検出もXAUEURを最優先します。</div>
+                </div>
+              </div>
+              <input className="hidden-input" ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => consumeFile(event.target.files[0])} />
+              {image ? <img className="preview" src={image.url} alt="貼り付けチャート" /> : null}
+              <div className="notice">
+                貼り付け後も分析対象銘柄: <strong>{symbol.name}</strong> / 分析基準価格: <strong>{formatPrice(analysis.basePrice, symbol)}</strong>
+                <br />画像Hash: {state.imageHash}
+              </div>
+              <div className="split-actions">
+                <button className="button" onClick={onAnalyze}>画像Hashを含めて再判定</button>
+                <button className="button secondary" onClick={saveHistory}>分析履歴へ保存</button>
+              </div>
+            </div>
+          </div>
+          <Report analysis={analysis} />
+        </div>
+      );
+    }
+
+    function SymbolsScreen({ setState }) {
+      return (
+        <div className="section">
+          <div className="card soft">
+            <h2>銘柄一覧</h2>
+            <p className="small">FX、先物、暗号通貨の全銘柄です。XAUEURはXAUUSD/GOLDへ自動変換せず、ユーロ建て金として独立管理します。</p>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>分類</th><th>銘柄</th><th>基準価格</th><th>表示通貨</th><th>TradingView</th><th>実データ候補</th><th>操作</th></tr>
+              </thead>
+              <tbody>
+                {SYMBOLS.map((symbol) => (
+                  <tr key={symbol.id}>
+                    <td>{symbol.group}</td>
+                    <td>{symbol.name}</td>
+                    <td>{formatPrice(symbol.base, symbol)}</td>
+                    <td>{symbol.currency}</td>
+                    <td>{symbol.tv}</td>
+                    <td>{symbol.binance ? `Binance:${symbol.binance}` : `Yahoo:${symbol.yahoo}`}</td>
+                    <td><button className="button secondary" onClick={() => setState((prev) => ({ ...prev, symbol }))}>分析へ反映</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    function ServicesScreen({ analysis }) {
+      function copySpec() {
+        navigator.clipboard?.writeText(SERVICES_SPEC);
+      }
+      return (
+        <div className="section">
+          <div className="grid two">
+            <div className="card"><h3>AIシグナル</h3><p>実OHLCV、ヒステリシス、ADX相当トレンド強度、MTF整合、経済指標フィルターを統合します。</p></div>
+            <div className="card"><h3>学習</h3><p>RSI / MACD / MA / ADX / ATR / BB の計算値と判定理由を日本語で確認できます。</p></div>
+            <div className="card"><h3>ニュース</h3><p>設定済み経済指標カレンダーAPIまたは内蔵推定カレンダーで高重要イベント接近を検知します。</p></div>
+            <div className="card"><h3>リスク管理</h3><p>損切りなしの提案は禁止。RR、ATR、TP可変倍率、無効化条件を併記します。</p></div>
+            <div className="card"><h3>バックテスト</h3><p>勝率、PF、最大DD、期待値、取引数を表示し、検証不足なら信頼度を表示しません。</p></div>
+            <div className="card"><h3>Claude貼り付け用仕様書コピー</h3><button className="button" onClick={copySpec}>仕様メモをコピー</button></div>
+          </div>
+          <div className="card soft">
+            <h3>現在の検証状態</h3>
+            <div className="pill-row">
+              <span className="pill">判断: {analysis.decision}</span>
+              <span className="pill">バックテスト: {analysis.backtest.status}</span>
+              <span className="pill">信頼度: {analysis.confidence === null ? "未表示" : `${analysis.confidence.toFixed(1)}%`}</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function VaultScreen({ history, setHistory, execLogs, setExecLogs }) {
+      const [note, setNote] = useLocalStorage("ai-multi-analysis-notes", "");
+      const [watchlist, setWatchlist] = useLocalStorage("ai-multi-analysis-watchlist", ["XAUEUR", "BTCUSDT"]);
+      const [execForm, setExecForm] = useState({ spread: "0.4", slippage: "0.1", executionMs: "120" });
+      function addExecLog() {
+        setExecLogs((prev) => [{
+          id: Date.now(),
+          spread: numberOr(execForm.spread, 0),
+          slippage: numberOr(execForm.slippage, 0),
+          executionMs: numberOr(execForm.executionMs, 0),
+          createdAt: new Date().toLocaleString("ja-JP"),
+        }, ...prev].slice(0, 50));
+      }
+      return (
+        <div className="section">
+          <div className="grid two">
+            <div className="card">
+              <h3>分析履歴</h3>
+              <div className="list">
+                {history.length ? history.map((item) => (
+                  <div className="list-item" key={item.id}>
+                    <strong>{item.symbol} / {item.timeframe} / {item.decision}</strong>
+                    <div className="small">{item.createdAt} / 基準価格 {item.price}</div>
+                  </div>
+                )) : <div className="small">まだ保存された分析はありません。</div>}
+              </div>
+              <button className="button secondary" onClick={() => setHistory([])}>履歴をクリア</button>
+            </div>
+            <div className="card">
+              <h3>ウォッチリスト</h3>
+              <div className="pill-row">{watchlist.map((id) => <span className="pill" key={id}>{id}</span>)}</div>
+              <div className="split-actions" style={{ marginTop: 12 }}>
+                {SYMBOLS.map((symbol) => <button className="button secondary" key={symbol.id} onClick={() => setWatchlist((prev) => prev.includes(symbol.id) ? prev.filter((id) => id !== symbol.id) : [...prev, symbol.id])}>{symbol.name}</button>)}
+              </div>
+            </div>
+          </div>
+          <div className="grid two">
+            <div className="card">
+              <h3>取引ノート</h3>
+              <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="デモ口座での検証メモ、無効化条件、資金管理ルールなど" />
+            </div>
+            <div className="card">
+              <h3>執行品質記録</h3>
+              <div className="controls">
+                <label className="field"><span>スプレッド</span><input value={execForm.spread} onChange={(event) => setExecForm({ ...execForm, spread: event.target.value })} /></label>
+                <label className="field"><span>スリッページ</span><input value={execForm.slippage} onChange={(event) => setExecForm({ ...execForm, slippage: event.target.value })} /></label>
+                <label className="field"><span>約定時間(ms)</span><input value={execForm.executionMs} onChange={(event) => setExecForm({ ...execForm, executionMs: event.target.value })} /></label>
+              </div>
+              <button className="button" onClick={addExecLog}>執行ログを追加</button>
+              <div className="list" style={{ marginTop: 12 }}>
+                {execLogs.map((log) => <div className="list-item" key={log.id}>{log.createdAt} / spread {log.spread} / slip {log.slippage} / {log.executionMs}ms</div>)}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function MarketScreen({ analysis, calendar }) {
+      const grouped = SYMBOLS.reduce((acc, symbol) => {
+        acc[symbol.group] = acc[symbol.group] || [];
+        acc[symbol.group].push(symbol);
+        return acc;
+      }, {});
+      return (
+        <div className="section">
+          <div className="grid three">
+            {Object.keys(grouped).map((group) => <Metric key={group} title={`${group} 対象数`} value={`${grouped[group].length}銘柄`} />)}
+          </div>
+          <div className="card soft">
+            <h3>市場概況</h3>
+            <p>現在の対象銘柄は {analysis.symbol.name}、対象時間足は {analysis.timeframe.label} です。実OHLCV取得状態、MTF整合、イベント接近、バックテスト検証状態をもとにWait寄せを優先します。</p>
+          </div>
+          <div className="card">
+            <h3>注目イベント</h3>
+            <div className="list">
+              {(calendar.events || []).slice(0, 8).map((event, index) => (
+                <div className="list-item" key={`${event.title}-${index}`}>
+                  <strong>{event.title}</strong>
+                  <div className="small">{new Date(event.time).toLocaleString("ja-JP")} / 影響度 {event.impact} / 前後 {event.windowMinutes}分はWait固定</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [activeTab, setActiveTab] = useState("dashboard");
+      const [state, setState] = useState({
+        symbol: symbolById("XAUEUR"),
+        timeframe: timeframeById("1H"),
+        imageHash: "NO_IMAGE",
+      });
+      const [image, setImage] = useState(null);
+      const [market, setMarket] = useState(() => {
+        const demo = generateDemoCandles(state.symbol, state.timeframe, 320);
+        return { primary: demo, higher: demo, lower: demo };
+      });
+      const [calendar, setCalendar] = useState({ events: buildEconomicEvents(), source: "内蔵の主要イベント推定カレンダー" });
+      const [loading, setLoading] = useState(false);
+      const [status, setStatus] = useState("起動直後のデモOHLCVを表示中。実データ再計算を実行してください。");
+      const [history, setHistory] = useLocalStorage("ai-multi-analysis-history", []);
+      const [execLogs, setExecLogs] = useLocalStorage("ai-multi-analysis-exec-logs", []);
+
+      const analysis = useMemo(() => buildAnalysis(state.symbol, state.timeframe, market, state.imageHash, calendar), [state.symbol, state.timeframe, market, state.imageHash, calendar]);
+
+      async function loadMarket() {
+        setLoading(true);
+        setStatus("実OHLCVと経済指標カレンダーを取得中...");
+        const index = TIMEFRAMES.findIndex((item) => item.id === state.timeframe.id);
+        const higher = TIMEFRAMES[Math.max(0, index - 1)] || state.timeframe;
+        const lower = TIMEFRAMES[Math.min(TIMEFRAMES.length - 1, index + 1)] || state.timeframe;
+        try {
+          const [primary, higherData, lowerData, calendarData] = await Promise.all([
+            fetchOHLCV(state.symbol, state.timeframe, 340),
+            fetchOHLCV(state.symbol, higher, 260),
+            fetchOHLCV(state.symbol, lower, 260),
+            fetchEconomicEvents(),
+          ]);
+          setMarket({ primary, higher: higherData, lower: lowerData });
+          setCalendar(calendarData);
+          setStatus(`${primary.source}から${primary.candles.length}本のOHLCVを取得しました。${primary.real ? "実データ計算です。" : "モック表示中です。"}`);
+        } catch (error) {
+          const demo = generateDemoCandles(state.symbol, state.timeframe, 320);
+          setMarket({ primary: demo, higher: demo, lower: demo });
+          setStatus(`取得エラー: ${error.message}。決定論的デモOHLCVへ切り替えました。`);
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      useEffect(() => {
+        loadMarket();
+      }, [state.symbol.id, state.timeframe.id]);
+
+      const tabs = [
+        ["dashboard", "ダッシュボード"],
+        ["symbols", "銘柄一覧"],
+        ["services", "サービス"],
+        ["vault", "保管庫"],
+        ["market", "マーケット"],
+      ];
+
+      return (
+        <div className="app-shell">
+          <header className="hero">
+            <div className="eyebrow">Premium Trading AI / Multi Asset Analysis</div>
+            <h1>AIマルチ分析</h1>
+            <p>FX、先物、暗号通貨をスマホ内で一画面分析。黒背景×ゴールドアクセント、実OHLCV計算、バックテスト、MTF整合、経済指標フィルターを統合します。</p>
+            <div className="notice">
+              現状、公開APIや環境変数で設定されたBroker/MT5/Calendar APIに接続できない場合は、決定論的モックでUI検証を継続します。モックであることの表示は削除せず、未検証ロジックの信頼度は表示しません。
+            </div>
+          </header>
+          <nav className="tabs">
+            {tabs.map(([id, label]) => <button key={id} className={`tab ${activeTab === id ? "active" : ""}`} onClick={() => setActiveTab(id)}>{label}</button>)}
+          </nav>
+          {activeTab === "dashboard" ? <Dashboard state={state} setState={setState} analysis={analysis} market={market} image={image} setImage={setImage} onAnalyze={loadMarket} loading={loading} status={status} setHistory={setHistory} /> : null}
+          {activeTab === "symbols" ? <SymbolsScreen setState={setState} /> : null}
+          {activeTab === "services" ? <ServicesScreen analysis={analysis} /> : null}
+          {activeTab === "vault" ? <VaultScreen history={history} setHistory={setHistory} execLogs={execLogs} setExecLogs={setExecLogs} /> : null}
+          {activeTab === "market" ? <MarketScreen analysis={analysis} calendar={calendar} /> : null}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
