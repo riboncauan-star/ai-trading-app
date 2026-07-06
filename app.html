@@ -84,8 +84,8 @@
     }
     .tabs {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
       margin: 14px 0;
       position: sticky;
       top: 0;
@@ -93,15 +93,19 @@
       padding: 8px 0;
       background: linear-gradient(180deg, #050505, rgba(5,5,5,0.88));
       backdrop-filter: blur(12px);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .tab {
-      min-height: 48px;
+      min-height: 44px;
       border: 1px solid var(--line);
-      border-radius: 16px;
+      border-radius: 14px;
       color: var(--muted);
       background: #0c0c0c;
       font-weight: 800;
-      font-size: 12px;
+      font-size: 11px;
+      padding: 6px 4px;
+      line-height: 1.2;
     }
     .tab.active {
       color: #0b0b0b;
@@ -182,7 +186,7 @@
     }
     .chart-frame {
       width: 100%;
-      height: 420px;
+      height: 300px;
       border: 0;
       border-radius: 22px;
       background: #050505;
@@ -228,7 +232,7 @@
     .pill.danger { border-color: rgba(255,102,120,0.38); color: var(--danger); }
     .pill.wait { border-color: rgba(255,200,87,0.38); color: var(--wait); }
     .table-wrap { overflow-x: auto; border-radius: 18px; border: 1px solid var(--line); }
-    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    table { width: 100%; border-collapse: collapse; min-width: 0; }
     th, td { padding: 11px 10px; border-bottom: 1px solid rgba(212,175,55,0.14); text-align: left; font-size: 13px; }
     th { color: var(--gold-2); background: rgba(212,175,55,0.08); }
     td { color: #eee1c0; }
@@ -249,6 +253,113 @@
     }
     .split-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .hidden-input { display: none; }
+    .report-shell { display: grid; gap: 10px; }
+    .report-pinned {
+      position: sticky;
+      top: 58px;
+      z-index: 18;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 12px;
+      background: rgba(8, 8, 8, 0.96);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+    .report-pinned-label {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      margin-bottom: 4px;
+    }
+    .report-pinned-decision {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 12px 10px;
+      border-radius: 16px;
+      font-size: clamp(20px, 6vw, 28px);
+      font-weight: 900;
+      border: 1px solid var(--line);
+      margin-bottom: 4px;
+    }
+    .report-pinned-decision.good {
+      color: var(--good);
+      background: rgba(53, 208, 143, 0.1);
+      border-color: rgba(53, 208, 143, 0.35);
+    }
+    .report-pinned-decision.danger {
+      color: var(--danger);
+      background: rgba(255, 102, 120, 0.1);
+      border-color: rgba(255, 102, 120, 0.35);
+    }
+    .report-pinned-decision.wait {
+      color: var(--wait);
+      background: rgba(255, 200, 87, 0.1);
+      border-color: rgba(255, 200, 87, 0.35);
+    }
+    .report-pinned-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .report-pinned-grid.three {
+      grid-template-columns: 1fr;
+    }
+    .pinned-item {
+      border: 1px solid rgba(212, 175, 55, 0.18);
+      border-radius: 14px;
+      padding: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      min-width: 0;
+    }
+    .pinned-item.full {
+      grid-column: 1 / -1;
+    }
+    .pinned-item .label {
+      margin-bottom: 4px;
+      font-size: 11px;
+    }
+    .pinned-item .value {
+      font-size: 15px;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .collapse {
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      overflow: hidden;
+      background: rgba(14, 14, 14, 0.9);
+    }
+    .collapse-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 14px;
+      border: 0;
+      background: transparent;
+      color: var(--gold-2);
+      font-weight: 800;
+      font-size: 14px;
+      text-align: left;
+    }
+    .collapse-toggle .collapse-title {
+      flex: 1;
+      min-width: 0;
+    }
+    .collapse-icon {
+      color: var(--muted);
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .collapse-body {
+      padding: 0 12px 12px;
+      border-top: 1px solid rgba(212, 175, 55, 0.12);
+    }
+    .collapse.closed .collapse-body {
+      display: none;
+    }
     @media (min-width: 720px) {
       .app-shell { padding: 20px 18px 64px; }
       .hero { padding: 28px; }
@@ -257,6 +368,9 @@
       .grid.three { grid-template-columns: repeat(3, 1fr); }
       .tab { font-size: 14px; }
       .chart-frame { height: 520px; }
+      .report-pinned { top: 72px; padding: 16px; }
+      .report-pinned-grid.three { grid-template-columns: repeat(3, 1fr); }
+      .pinned-item .value { font-size: 18px; }
     }
   </style>
 </head>
@@ -1515,90 +1629,146 @@
       );
     }
 
+    function CollapsibleSection({ title, badge, defaultOpen, children }) {
+      const [open, setOpen] = useState(!!defaultOpen);
+      return (
+        <div className={`collapse ${open ? "open" : "closed"}`}>
+          <button type="button" className="collapse-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+            <span className="collapse-title">{title}</span>
+            {badge ? <span className="pill wait">{badge}</span> : null}
+            <span className="collapse-icon">{open ? "閉じる" : "開く"}</span>
+          </button>
+          <div className="collapse-body">{children}</div>
+        </div>
+      );
+    }
+
+    function ReportPinnedSummary({ analysis }) {
+      const { symbol } = analysis;
+      const decisionTone = analysis.decision === "Buy" ? "good" : analysis.decision === "Sell" ? "danger" : "wait";
+      const decisionLabel = analysis.decision === "Buy" ? "Buy（買い）" : analysis.decision === "Sell" ? "Sell（売り）" : "Wait（見送り）";
+      const entryText = analysis.entryMin === null
+        ? "見送り"
+        : `${formatPrice(Math.min(analysis.entryMin, analysis.entryMax), symbol)} 〜 ${formatPrice(Math.max(analysis.entryMin, analysis.entryMax), symbol)}`;
+      const tpText = analysis.tp1 === null ? "見送り" : `${formatPrice(analysis.tp1, symbol)} / ${formatPrice(analysis.tp2, symbol)}`;
+      const slText = analysis.sl === null ? "見送り" : formatPrice(analysis.sl, symbol);
+      return (
+        <div className="report-pinned">
+          <div className="report-pinned-label">重要項目（固定表示）</div>
+          <div className={`report-pinned-decision ${decisionTone}`}>{decisionLabel}</div>
+          {analysis.economic.active ? (
+            <div className="notice" style={{ marginBottom: 8, fontSize: 12 }}>
+              {analysis.economic.reason}
+            </div>
+          ) : null}
+          <div className="report-pinned-grid">
+            <div className="pinned-item">
+              <div className="label">銘柄 / 時間足</div>
+              <div className={`value gold`}>{symbol.name} / {analysis.timeframe.label}</div>
+            </div>
+            <div className="pinned-item">
+              <div className="label">分析基準価格</div>
+              <div className="value">{formatPrice(analysis.basePrice, symbol)}</div>
+            </div>
+            <div className="pinned-item">
+              <div className="label">信頼度</div>
+              <div className="value">{analysis.confidence === null ? "未表示" : `${analysis.confidence.toFixed(1)}%`}</div>
+            </div>
+            <div className="pinned-item">
+              <div className="label">トレンド強度</div>
+              <div className="value">{Number.isFinite(analysis.indicators.adx) ? analysis.indicators.adx.toFixed(1) : "-"} / {analysis.trendStrength}</div>
+            </div>
+          </div>
+          <div className="report-pinned-grid three" style={{ marginTop: 8 }}>
+            <div className="pinned-item">
+              <div className="label">エントリーゾーン</div>
+              <div className="value good">{entryText}</div>
+            </div>
+            <div className="pinned-item">
+              <div className="label">利確目標1 / 2</div>
+              <div className="value">{tpText}</div>
+            </div>
+            <div className="pinned-item">
+              <div className="label">損切り価格</div>
+              <div className={`value ${analysis.sl === null ? "wait" : "danger"}`}>{slText}</div>
+            </div>
+          </div>
+          <div className="small" style={{ marginTop: 8 }}>{analysis.reason}</div>
+        </div>
+      );
+    }
+
     function Report({ analysis }) {
       const { symbol, indicators, backtest } = analysis;
       const decisionTone = analysis.decision === "Buy" ? "good" : analysis.decision === "Sell" ? "danger" : "wait";
       return (
-        <div className="section">
-          <SourceNotice market={analysis.market} />
-          {analysis.economic.active ? (
-            <div className="notice">
-              <strong>経済指標フィルター発動中:</strong> {analysis.economic.reason}
+        <div className="report-shell">
+          <ReportPinnedSummary analysis={analysis} />
+          <CollapsibleSection title="推奨戦略・スコア詳細" defaultOpen={false}>
+            <div className="card soft" style={{ marginTop: 10 }}>
+              <div className="pill-row">
+                <span className={`pill ${decisionTone}`}>Buyスコア {analysis.buyScore.toFixed(1)}</span>
+                <span className={`pill ${decisionTone}`}>Sellスコア {analysis.sellScore.toFixed(1)}</span>
+                <span className="pill">スコア差 {analysis.diff.toFixed(1)}</span>
+                <span className="pill">ヒステリシス幅 {analysis.hysteresis.toFixed(1)}</span>
+                <span className="pill">TP可変倍率 {analysis.tpMultiplier.toFixed(2)}x</span>
+              </div>
             </div>
-          ) : null}
-          <div className="grid three">
-            <Metric title="分析対象銘柄" value={symbol.name} tone="gold" sub={symbol.xauEur ? "XAUEURはユーロ建て金として独立管理" : symbol.group} />
-            <Metric title="分析対象時間足" value={analysis.timeframe.label} sub={analysis.timeframe.style} />
-            <Metric title="AI総合判断" value={analysis.decision === "Buy" ? "Buy（買い）" : analysis.decision === "Sell" ? "Sell（売り）" : "Wait（見送り）"} tone={decisionTone} />
-          </div>
-          <div className="grid three">
-            <Metric title="分析基準価格" value={formatPrice(analysis.basePrice, symbol)} />
-            <Metric title="信頼度" value={analysis.confidence === null ? "未表示" : `${analysis.confidence.toFixed(1)}%`} sub={analysis.confidence === null ? "実データのバックテスト検証不足のため非表示" : "実OHLCVバックテスト通過済みロジックのみ表示"} />
-            <Metric title="ADX相当トレンド強度" value={`${Number.isFinite(indicators.adx) ? indicators.adx.toFixed(1) : "-"} / ${analysis.trendStrength}`} />
-          </div>
-          <div className="card soft">
-            <h3>推奨戦略・判定理由</h3>
-            <p>{analysis.reason}</p>
-            <div className="pill-row">
-              <span className={`pill ${decisionTone}`}>Buyスコア {analysis.buyScore.toFixed(1)}</span>
-              <span className={`pill ${decisionTone}`}>Sellスコア {analysis.sellScore.toFixed(1)}</span>
-              <span className="pill">スコア差 {analysis.diff.toFixed(1)}</span>
-              <span className="pill">ヒステリシス幅 {analysis.hysteresis.toFixed(1)}</span>
-              <span className="pill">TP可変倍率 {analysis.tpMultiplier.toFixed(2)}x</span>
+            <div className="grid three" style={{ marginTop: 10 }}>
+              <Metric title="リスクリワード比" value={analysis.rr === null ? "-" : `1:${analysis.rr.toFixed(2)}`} />
+              <Metric title="推定ATR" value={formatPrice(analysis.atrValue, symbol)} />
+              <Metric title="勢い分析" value={`${(analysis.indicators.momentum * 100).toFixed(1)}%`} sub={`伸長係数 ${analysis.momentumMultiplier.toFixed(2)}x`} />
             </div>
-          </div>
-          <div className="grid three">
-            <Metric title="エントリーゾーン" value={analysis.entryMin === null ? "見送り" : `${formatPrice(Math.min(analysis.entryMin, analysis.entryMax), symbol)} 〜 ${formatPrice(Math.max(analysis.entryMin, analysis.entryMax), symbol)}`} sub="損切りなしのエントリー提案は表示しません" />
-            <Metric title="利確目標1 / 2" value={analysis.tp1 === null ? "見送り" : `${formatPrice(analysis.tp1, symbol)} / ${formatPrice(analysis.tp2, symbol)}`} />
-            <Metric title="損切り価格" value={analysis.sl === null ? "見送り" : formatPrice(analysis.sl, symbol)} tone={analysis.sl === null ? "wait" : "danger"} sub={analysis.sl === null ? "条件成立まで事前SLなしの取引は禁止" : "無効化条件として必ず設定"} />
-          </div>
-          <div className="grid three">
-            <Metric title="リスクリワード比" value={analysis.rr === null ? "-" : `1:${analysis.rr.toFixed(2)}`} />
-            <Metric title="推定ATR" value={formatPrice(analysis.atrValue, symbol)} />
-            <Metric title="勢い分析" value={`${(analysis.indicators.momentum * 100).toFixed(1)}%`} sub={`伸長係数 ${analysis.momentumMultiplier.toFixed(2)}x`} />
-          </div>
-          <div className="card">
-            <h3>AI分析レポート詳細</h3>
-            <div className="table-wrap">
-              <table>
-                <tbody>
-                  <tr><th>判定固定キー</th><td>{analysis.seedKey}</td></tr>
-                  <tr><th>画像Hash</th><td>{analysis.imageHash}</td></tr>
-                  <tr><th>テクニカル分析</th><td>MA20 {formatPrice(indicators.sma20, symbol)} / MA50 {formatPrice(indicators.sma50, symbol)} / MA200 {formatPrice(indicators.sma200, symbol)}。方向スコア {indicators.directionScore.toFixed(2)}</td></tr>
-                  <tr><th>インディケーター総合評価</th><td>RSI {Number.isFinite(indicators.rsi) ? indicators.rsi.toFixed(1) : "-"} / MACDヒストグラム {Number.isFinite(indicators.macd.histogram) ? indicators.macd.histogram.toFixed(symbol.decimals + 1) : "-"} / ADX相当 {Number.isFinite(indicators.adx) ? indicators.adx.toFixed(1) : "-"}</td></tr>
-                  <tr><th>ATR / ボリンジャーバンド</th><td>ATR {formatPrice(indicators.atr, symbol)} / 上限 {formatPrice(indicators.bb.upper, symbol)} / 中央 {formatPrice(indicators.bb.middle, symbol)} / 下限 {formatPrice(indicators.bb.lower, symbol)}</td></tr>
-                  <tr><th>ファンダメンタル分析</th><td>{analysis.economic.active ? analysis.economic.reason : `高重要イベント接近なし（${analysis.economic.source}）`}</td></tr>
-                  <tr><th>経済指標フィルター</th><td>{analysis.economic.active ? `発動中 / ${analysis.economic.reason}` : `非発動 / データ源 ${analysis.economic.source}${analysis.economic.fallbackReason ? ` / ${analysis.economic.fallbackReason}` : ""}`}</td></tr>
-                  <tr><th>市場心理分析</th><td>画像Hashと基準価格から生成した決定論的補助スコアを使用。ライブ価格乱数や現在時刻は画像判定シードに使用しません。</td></tr>
-                  <tr><th>上位足×下位足整合</th><td>上位足 {analysis.higherIndicators.direction} / 対象足 {indicators.direction} / 下位足 {analysis.lowerIndicators.direction}</td></tr>
-                  <tr><th>無効化条件</th><td>損切り到達、上位足と下位足の不一致、ADX相当強度の低下、または経済指標フィルター発動。</td></tr>
-                  <tr><th>注意事項</th><td>この分析は投資判断の補助情報です。実取引では資金管理を徹底し、最終判断はご自身で行ってください。</td></tr>
-                </tbody>
-              </table>
+          </CollapsibleSection>
+          <CollapsibleSection title="データ取得状態" defaultOpen={false}>
+            <div style={{ marginTop: 10 }}>
+              <SourceNotice market={analysis.market} />
             </div>
-          </div>
-          <div className="card">
-            <h3>バックテスト結果</h3>
-            <div className="small" style={{ marginBottom: 10 }}>
-              エントリー、TP1/TP2（50%分割）、SL、スプレッド、スリッページ、手数料を考慮した検証です。
-              {backtest.costs ? ` コスト前提: スプレッド ${formatPrice(backtest.costs.spread, symbol)} / スリッページ ${formatPrice(backtest.costs.slippage, symbol)} / 手数料 ${formatPrice(backtest.costs.commission, symbol)}（${backtest.costs.source}）` : ""}
+          </CollapsibleSection>
+          <CollapsibleSection title="AI分析レポート詳細" defaultOpen={false}>
+            <div className="card" style={{ marginTop: 10 }}>
+              <div className="table-wrap">
+                <table>
+                  <tbody>
+                    <tr><th>判定固定キー</th><td>{analysis.seedKey}</td></tr>
+                    <tr><th>画像Hash</th><td>{analysis.imageHash}</td></tr>
+                    <tr><th>テクニカル分析</th><td>MA20 {formatPrice(indicators.sma20, symbol)} / MA50 {formatPrice(indicators.sma50, symbol)} / MA200 {formatPrice(indicators.sma200, symbol)}。方向スコア {indicators.directionScore.toFixed(2)}</td></tr>
+                    <tr><th>インディケーター総合評価</th><td>RSI {Number.isFinite(indicators.rsi) ? indicators.rsi.toFixed(1) : "-"} / MACDヒストグラム {Number.isFinite(indicators.macd.histogram) ? indicators.macd.histogram.toFixed(symbol.decimals + 1) : "-"} / ADX相当 {Number.isFinite(indicators.adx) ? indicators.adx.toFixed(1) : "-"}</td></tr>
+                    <tr><th>ATR / ボリンジャーバンド</th><td>ATR {formatPrice(indicators.atr, symbol)} / 上限 {formatPrice(indicators.bb.upper, symbol)} / 中央 {formatPrice(indicators.bb.middle, symbol)} / 下限 {formatPrice(indicators.bb.lower, symbol)}</td></tr>
+                    <tr><th>ファンダメンタル分析</th><td>{analysis.economic.active ? analysis.economic.reason : `高重要イベント接近なし（${analysis.economic.source}）`}</td></tr>
+                    <tr><th>経済指標フィルター</th><td>{analysis.economic.active ? `発動中 / ${analysis.economic.reason}` : `非発動 / データ源 ${analysis.economic.source}${analysis.economic.fallbackReason ? ` / ${analysis.economic.fallbackReason}` : ""}`}</td></tr>
+                    <tr><th>市場心理分析</th><td>画像Hashと基準価格から生成した決定論的補助スコアを使用。ライブ価格乱数や現在時刻は画像判定シードに使用しません。</td></tr>
+                    <tr><th>上位足×下位足整合</th><td>上位足 {analysis.higherIndicators.direction} / 対象足 {indicators.direction} / 下位足 {analysis.lowerIndicators.direction}</td></tr>
+                    <tr><th>無効化条件</th><td>損切り到達、上位足と下位足の不一致、ADX相当強度の低下、または経済指標フィルター発動。</td></tr>
+                    <tr><th>注意事項</th><td>この分析は投資判断の補助情報です。実取引では資金管理を徹底し、最終判断はご自身で行ってください。</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="grid three">
-              <Metric title="検証ステータス" value={backtest.status} tone={backtest.confidenceAllowed ? "good" : "wait"} />
-              <Metric title="勝率" value={backtest.winRate === null ? "-" : `${(backtest.winRate * 100).toFixed(1)}%`} />
-              <Metric title="プロフィットファクター" value={backtest.profitFactor === null ? "-" : backtest.profitFactor.toFixed(2)} />
+          </CollapsibleSection>
+          <CollapsibleSection title="バックテスト結果" badge={backtest.status} defaultOpen={false}>
+            <div className="card" style={{ marginTop: 10 }}>
+              <div className="small" style={{ marginBottom: 10 }}>
+                エントリー、TP1/TP2（50%分割）、SL、スプレッド、スリッページ、手数料を考慮した検証です。
+                {backtest.costs ? ` コスト前提: スプレッド ${formatPrice(backtest.costs.spread, symbol)} / スリッページ ${formatPrice(backtest.costs.slippage, symbol)} / 手数料 ${formatPrice(backtest.costs.commission, symbol)}（${backtest.costs.source}）` : ""}
+              </div>
+              <div className="grid three">
+                <Metric title="検証ステータス" value={backtest.status} tone={backtest.confidenceAllowed ? "good" : "wait"} />
+                <Metric title="勝率" value={backtest.winRate === null ? "-" : `${(backtest.winRate * 100).toFixed(1)}%`} />
+                <Metric title="プロフィットファクター" value={backtest.profitFactor === null ? "-" : backtest.profitFactor.toFixed(2)} />
+              </div>
+              <div className="grid three">
+                <Metric title="最大DD" value={backtest.maxDrawdown === null ? "-" : formatPrice(backtest.maxDrawdown, symbol)} sub={backtest.maxDrawdownPct === null ? "" : `最大DD率 ${(backtest.maxDrawdownPct * 100).toFixed(1)}%`} />
+                <Metric title="期待値" value={backtest.expectancy === null ? "-" : formatPrice(backtest.expectancy, symbol)} sub="1トレードあたりの純損益（コスト込み）" />
+                <Metric title="取引数" value={`${backtest.trades}件`} />
+              </div>
+              <div className="grid three">
+                <Metric title="総利益" value={backtest.grossProfit === null ? "-" : formatPrice(backtest.grossProfit, symbol)} />
+                <Metric title="総損失" value={backtest.grossLoss === null ? "-" : formatPrice(backtest.grossLoss, symbol)} />
+                <Metric title="平均勝ち / 負け" value={backtest.avgWin === null ? "-" : `${formatPrice(backtest.avgWin, symbol)} / ${backtest.avgLoss === null ? "-" : formatPrice(backtest.avgLoss, symbol)}`} />
+              </div>
             </div>
-            <div className="grid three">
-              <Metric title="最大DD" value={backtest.maxDrawdown === null ? "-" : formatPrice(backtest.maxDrawdown, symbol)} sub={backtest.maxDrawdownPct === null ? "" : `最大DD率 ${(backtest.maxDrawdownPct * 100).toFixed(1)}%`} />
-              <Metric title="期待値" value={backtest.expectancy === null ? "-" : formatPrice(backtest.expectancy, symbol)} sub="1トレードあたりの純損益（コスト込み）" />
-              <Metric title="取引数" value={`${backtest.trades}件`} />
-            </div>
-            <div className="grid three">
-              <Metric title="総利益" value={backtest.grossProfit === null ? "-" : formatPrice(backtest.grossProfit, symbol)} />
-              <Metric title="総損失" value={backtest.grossLoss === null ? "-" : formatPrice(backtest.grossLoss, symbol)} />
-              <Metric title="平均勝ち / 負け" value={backtest.avgWin === null ? "-" : `${formatPrice(backtest.avgWin, symbol)} / ${backtest.avgLoss === null ? "-" : formatPrice(backtest.avgLoss, symbol)}`} />
-            </div>
-          </div>
+          </CollapsibleSection>
         </div>
       );
     }
@@ -1692,6 +1862,8 @@
             <Metric title="取得ソース" value={market.primary.source} sub={`${market.primary.real ? "実OHLCV" : "モック表示中"} / 更新 ${formatDateTime(market.primary.lastUpdatedAt)}`} />
             <Metric title="経済指標フィルター" value={analysis.economic.active ? "発動中" : "非発動"} tone={analysis.economic.active ? "danger" : "good"} sub={analysis.economic.active ? analysis.economic.reason : `${analysis.economic.source}${analysis.economic.apiConnected ? " / API接続済み" : ""}`} />
           </div>
+          <Report analysis={analysis} />
+          <div className="small">詳細レポートは各セクションをタップして展開できます。重要項目は上部に固定表示されます。</div>
           <div className="grid two">
             <div className="card">
               <h3>TradingViewチャート</h3>
@@ -1730,7 +1902,6 @@
               </div>
             </div>
           </div>
-          <Report analysis={analysis} />
         </div>
       );
     }
