@@ -1,0 +1,22 @@
+{
+  "name": "household-budget-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "給料自動配分家計簿アプリ - コアロジック/永続化モジュール (UIフレームワーク非依存)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "lint:types": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.12",
+    "@types/node": "^20.14.9",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
+    "ts-jest": "^29.1.5",
+    "typescript": "^5.5.4"
+  }
+}
